@@ -1,0 +1,2 @@
+-r requirements.txt
+-r cine_package/mock_server/requirements.txt

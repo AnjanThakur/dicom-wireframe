@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CathLab | Cine Physiology</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <link rel="stylesheet" href="/assets/cine.css">
+  <script src="/assets/plotly.js" defer></script>
+  <script src="/assets/cine.js" type="module"></script>
+</head>
+<body class="cine">
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 36 36" aria-hidden="true"><rect x="1" y="1" width="34" height="34" rx="9"/><path d="M8 19h5l3-8 5 14 3-6h4"/></svg>
+      <strong>CathLab</strong>
+    </div>
+    <div class="header-actions">
+      <span class="research" id="workspace-mode" hidden>Research demo</span>
+      <details class="examples" id="case-menu">
+        <summary class="button secondary">Cases</summary>
+        <div class="card case-panel">
+          <nav id="cases" aria-label="Open case"></nav>
+          <form id="create-case" hidden>
+            <label for="case-label">Case name</label>
+            <input id="case-label" type="text" maxlength="100" required>
+            <button type="submit" class="secondary">New case</button>
+          </form>
+          <div class="case-options">
+            <label class="check"><input type="checkbox" id="include-archived" disabled> Show archived</label>
+            <button type="button" class="secondary small" id="archive" hidden>Archive case</button>
+          </div>
+        </div>
+      </details>
+    </div>
+  </header>
+  <main>
+    <div id="system-message" class="message" role="status" hidden></div>
+    <div id="notice" class="message" role="status" hidden></div>
+      <div class="case-workspace" id="case-workspace" hidden>
+        <section class="studybar" aria-labelledby="case-title">
+          <div class="study-copy"><h1 id="case-title"></h1><p id="case-status"></p></div>
+          <div class="actions">
+            <label class="button secondary" for="upload">Upload angiogram</label>
+            <input type="file" id="upload" hidden>
+          </div>
+        </section>
+        <div class="cine-grid">
+          <div class="cine-column">
+            <section class="card" aria-labelledby="cine-title">
+              <div class="card-heading">
+                <h2 id="cine-title">Angiogram</h2>
+                <div class="actions">
+                  <label for="series" id="series-picker" hidden>Series<select id="series"></select></label>
+                  <button type="button" class="secondary small" id="edit-selection" hidden>Edit trace</button>
+                </div>
+              </div>
+              <div class="card-content">
+                <p id="image-empty" class="hint" hidden>Upload an angiogram to begin.</p>
+                <div class="image-stage cine-image" id="image-stage">
+                  <canvas id="viewer" width="512" height="512" aria-label="Cine frame and vessel markers"></canvas>
+                  <p id="frame-message" role="status" hidden></p>
+                </div>
+                <div class="cine-frame actions" id="frame-controls">
+                  <button type="button" class="secondary small" id="previous-frame" aria-label="Previous frame">‹</button>
+                  <label for="frame">Frame</label><input type="range" id="frame" min="0" max="0" value="0" step="1">
+                  <output id="frame-readout" for="frame">—</output>
+                  <button type="button" class="secondary small" id="next-frame" aria-label="Next frame">›</button>
+                  <button type="button" class="secondary small" id="reference-frame" hidden>Show trace</button>
+                </div>
+                <div id="precheck-notices" class="notices"></div>
+                <details id="image-details" class="user-details" hidden>
+                  <summary>Image details</summary>
+                  <p class="hint" id="series-meta"></p>
+                  <button type="button" class="secondary small" id="delete-series" hidden>Remove series</button>
+                </details>
+              </div>
+            </section>
+            <section class="card" id="trace-panel" aria-labelledby="trace-title" hidden>
+              <div class="card-heading"><h2 id="trace-title">Trace vessel</h2><span class="chip" id="point-count"></span></div>
+              <div class="card-content">
+                <p class="hint" id="trace-guide">Click at least six points from the start of the vessel to the end.</p>
+                <div class="actions">
+                  <button class="secondary small" id="undo" type="button">Undo</button>
+                  <button class="secondary small" id="reset-points" type="button">Clear</button>
+                  <button class="secondary small" id="cancel-selection" type="button" hidden>Cancel edit</button>
+                  <button class="primary" id="confirm-seeds" type="button">Confirm trace</button>
+                </div>
+                <details class="user-details" id="branch-options">
+                  <summary>Branch points</summary>
+                  <div class="actions trace-actions">
+                    <label for="seed-kind">Point type<select id="seed-kind">
+                      <option value="vessel">Main vessel</option>
+                      <option value="parent_immediately_downstream_of_branch">Main vessel beyond branch</option>
+                      <option value="daughter_ostium">Branch opening</option>
+                      <option value="proximal_daughter_direction">Branch direction</option>
+                    </select></label>
+                    <label for="branch-group" id="branch-group-field" hidden>Branch number<input type="number" id="branch-group" min="1" max="99" value="1"></label>
+                  </div>
+                </details>
+                <div id="selection-notices" class="notices" role="status"></div>
+              </div>
+            </section>
+          </div>
+          <div class="cine-column">
+            <section class="card" aria-labelledby="result-title">
+              <div class="card-heading"><h2 id="result-title">Results</h2><span class="chip" id="result-label" hidden></span></div>
+              <div class="card-content">
+                <div class="result-action" id="result-action">
+                  <p class="hint" id="plot-empty"></p>
+                  <div class="actions">
+                    <button id="precheck" class="primary" type="button" hidden>Check image</button>
+                    <button id="run-extraction" class="primary" type="button" hidden>Analyze</button>
+                    <button id="run-analysis" class="primary" type="button" hidden>Analyze</button>
+                  </div>
+                </div>
+                <div id="jobs" class="job-list" aria-live="polite"></div>
+                <label for="transit-sample" id="transit-field" hidden>Sample<select id="transit-sample"></select></label>
+                <div id="cine-chart" aria-label="Vessel profile chart" hidden></div>
+                <p class="hint" id="plot-note" hidden></p>
+                <p class="hint" id="plot-position" hidden></p>
+                <p class="hint" id="no-call" hidden>No confident classification</p>
+                <div id="result-notices" class="notices" role="status"></div>
+                <div class="actions" id="result-tools" hidden>
+                  <button type="button" class="primary" id="plan-stent" aria-expanded="false" aria-controls="stent-card">Plan stent</button>
+                  <button type="button" class="secondary" id="report">Download report</button>
+                </div>
+                <details id="result-details" class="user-details" hidden>
+                  <summary>More results</summary>
+                  <div class="actions plot-tabs" aria-label="Chart view">
+                    <button type="button" class="secondary small" data-view="results" aria-pressed="true">Pressure loss</button>
+                    <button type="button" class="secondary small" data-view="diameter" aria-pressed="false">Diameter</button>
+                    <button type="button" class="secondary small" data-view="transit" aria-pressed="false">Contrast over time</button>
+                  </div>
+                  <div class="result-meta" id="result-meta" hidden>
+                    <div><strong>Residual pattern</strong><p id="residual"></p></div>
+                    <div><strong>Expansion envelope</strong><p id="envelope"></p></div>
+                  </div>
+                </details>
+              </div>
+            </section>
+            <section class="card" id="stent-card" aria-labelledby="landing-title" hidden>
+              <div class="card-heading"><h2 id="landing-title">Stent plan</h2><span class="chip" id="interval-caption"></span></div>
+              <div class="card-content" id="stent-panel">
+                <div class="landing">
+                  <label for="proximal">Stent start <output id="proximal-value" for="proximal"></output></label>
+                  <input type="range" id="proximal" step="0.001">
+                  <label for="distal">Stent end <output id="distal-value" for="distal"></output></label>
+                  <input type="range" id="distal" step="0.001">
+                </div>
+                <div id="landing-notices" class="notices" role="status"></div>
+                <div class="actions virtual-actions">
+                  <label for="stent-diameter">Stent diameter (mm)<input id="stent-diameter" type="number" value="3" min="0.5" max="6" step="any"></label>
+                  <button id="simulate" class="primary" type="button">Simulate</button>
+                </div>
+                <label for="simulations" id="simulation-field" hidden>Compare<select id="simulations"><option value="">Baseline only</option></select></label>
+                <div id="simulation-notices" class="notices" role="status"></div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    <footer id="test-tools" hidden>
+      <div class="actions">
+        <span class="hint" id="analysis-version"></span>
+        <button type="button" class="secondary small" id="provenance">View provenance</button>
+      </div>
+      <dl id="ledger" class="ledger" hidden></dl>
+      <details id="developer" hidden>
+        <summary>Test scenarios</summary>
+        <form id="scenario-form" class="actions">
+          <label for="scenario">Mock scenario<select id="scenario">
+            <option value="happy">Happy path S0</option><option value="happy_s1">Happy path S1</option>
+            <option value="precheck_low_fps">Low-frame-rate pre-check</option><option value="precheck_motion">Motion warning</option>
+            <option value="stage_a_tic_failed">Contrast transit hard stop</option><option value="stage_a_diameter_failed">Diameter hard stop</option>
+            <option value="inversion_failed">Analysis failure</option><option value="no_call">No confident classification</option>
+            <option value="partial_result">Partial result</option><option value="system_down">Service unavailable</option>
+            <option value="system_timeout">Job timeout</option><option value="hashgate_failure">Integrity failure</option>
+          </select></label>
+          <button type="submit" class="secondary">Load scenario</button>
+        </form>
+        <a href="/contract.yaml">Frozen API contract</a>
+      </details>
+    </footer>
+  </main>
+</body>
+</html>

@@ -1,0 +1,43 @@
+{
+  "fixture_type": "ui_display_placeholder",
+  "fixture_version": "1.0.0-ui-freeze",
+  "dataset": "spline_single",
+  "canonical_view": "RAO30_CAU0",
+  "source_oracle_sha256": "bf7fb59ff2ae8e7df5035afe714dbc4c783d23e7cc4dbaa83cdf48e722e36e06",
+  "source_cine_sha256": "3cdd629770a7738475e3d983bac64bf86d9b22ac11272d5f87183c84a61e6bb0",
+  "source_file_sha256": {
+    "expected_vessel_geometry.json": "2ef6e745e2d59b9b7882845242e23e2f9ced98396105b1ad72a763b1a72a7b7f",
+    "input_vessel_selection.json": "b539d7987822d223723293cf42a0195a08ab983a414c647ebe1854536e3606ac",
+    "expected_transit_signal_set.json": "371050173acf5b768082e589aca5202a8c69d9091fdfe1a56ae353f3df223b14",
+    "expected_forward_result.INTERNAL.json": "474127f7253681447eca4066749b9531ed4f754c301c820579e13a02412f79d8"
+  },
+  "transformations": [
+    "copied canonical cine PNG frames without modification",
+    "converted centerline effective-object-plane millimetres to detector pixels using image-center origin and positive-y-down axis convention",
+    "merged transit sample definitions with normalized TIC arrays and timing metrics",
+    "normalized cumulative internal pressure-loss shape by its endpoint to create non-dimensional delta_p",
+    "added deterministic display-only fixed-half-width confidence band; this is not oracle uncertainty truth",
+    "computed display landing interval from contractual central-difference gradient using K_FOCAL=3",
+    "created virtual-stent examples by attenuating baseline curve increments inside the interval; display-only, not solver output"
+  ],
+  "synthetic_ci": {
+    "method": "fixed_half_width_clamped_to_unit_interval",
+    "half_width": 0.025,
+    "warning": "Noiseless oracle truth has no natural uncertainty estimate. This band exists only to exercise UI rendering."
+  },
+  "virtual_stent_placeholder": {
+    "method": "scale_curve_increments_inside_interval",
+    "attenuation_factor": 0.25,
+    "warning": "Not a hemodynamic solver result; use only for overlay/interaction development."
+  },
+  "exclusions": [
+    "oracle.h5 and NPZ source arrays are not included",
+    "*.INTERNAL.json files are not included",
+    "dimensional pressure values are not included in display payloads",
+    "no scalar aggregate, distal index, fused score, or treat/defer recommendation is included"
+  ],
+  "focal_interval_debug": {
+    "k_focal": 3.0,
+    "max_gradient_ratio_in_selected_interval": 13.189483655028019
+  }
+}

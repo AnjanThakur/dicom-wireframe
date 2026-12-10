@@ -1,0 +1,10 @@
+{
+  "error": {
+    "code": "VALIDATION.SEEDS_TOO_FEW",
+    "message": "Select at least six points along the vessel, from proximal to distal.",
+    "details": {
+      "min_seeds": 6,
+      "received": 1
+    }
+  }
+}

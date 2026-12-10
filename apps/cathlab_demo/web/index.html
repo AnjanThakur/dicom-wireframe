@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CathLab | Coronary angiogram demo</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/plotly.js" defer></script>
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 36 36" aria-hidden="true"><rect x="1" y="1" width="34" height="34" rx="9"/><path d="M8 19h5l3-8 5 14 3-6h4"/></svg>
+      <div><strong>CathLab</strong><span>Angiography review</span></div>
+    </div>
+    <div class="header-actions">
+      <span class="research">Research demo</span>
+      <details class="examples" id="examples">
+        <summary class="button secondary">Examples</summary>
+        <div class="example-menu">
+          <button type="button" class="secondary" id="example">Real angiogram</button>
+          <button type="button" class="secondary" id="synthetic">Synthetic example</button>
+        </div>
+      </details>
+      <label for="upload" class="button primary upload-button"><span aria-hidden="true">↑</span> Upload DICOM</label>
+      <input type="file" id="upload" multiple hidden>
+    </div>
+  </header>
+  <main>
+    <section class="studybar" aria-labelledby="study-title">
+      <div class="study-copy"><h1 id="study-title">Coronary angiogram</h1><p id="study-subtitle"></p></div>
+      <nav class="steps" aria-label="Review workflow">
+        <button type="button" id="step-frame" aria-controls="angiogram-title"><span aria-hidden="true">1</span> Review image</button>
+        <button type="button" id="step-trace" aria-controls="trace-title"><span aria-hidden="true">2</span> Trace artery</button>
+        <button type="button" id="step-compare" aria-controls="stent-title"><span aria-hidden="true">3</span> Plan stents</button>
+      </nav>
+    </section>
+    <div id="message" class="message" role="status" aria-live="polite" hidden></div>
+    <nav id="case-list" aria-label="Shortlisted angiograms" hidden></nav>
+    <div class="workspace">
+      <section class="card angiogram" aria-labelledby="angiogram-title">
+        <div class="card-heading">
+          <div><h2 id="angiogram-title" tabindex="-1">Angiogram</h2><p id="image-description">Loading the example image…</p></div>
+          <div class="image-actions">
+            <button type="button" class="secondary small" id="toggle-trace" aria-controls="viewer" disabled>Hide trace</button>
+            <span class="chip" id="frame-chip">Frame —</span>
+          </div>
+        </div>
+        <div class="image-stage">
+          <canvas id="viewer" width="736" height="480" aria-label="Angiogram and editable artery trace"></canvas>
+          <div class="image-badge" id="image-badge" hidden></div>
+          <div class="image-legend" id="image-legend" hidden><span></span> Trace <span class="stent-dot" id="span-key"></span><span id="span-key-label">Stents</span></div>
+        </div>
+        <div class="frames" id="frame-controls" hidden>
+          <button class="small" id="previous-frame" aria-label="Previous frame">‹</button>
+          <label for="frame">Frame</label><input type="range" id="frame" min="1" max="1" value="1">
+          <output id="frame-value" for="frame">1 / 1</output>
+          <button class="small" id="next-frame" aria-label="Next frame">›</button>
+        </div>
+        <section class="trace-panel" aria-labelledby="trace-title">
+          <div class="trace-heading">
+            <h3 id="trace-title" tabindex="-1">Vessel trace</h3>
+            <span class="chip" id="trace-status">Awaiting image</span>
+          </div>
+          <p class="hint" id="trace-hint" hidden></p>
+          <div class="trace-tools">
+            <div class="trace-selects">
+              <label for="artery">Artery<select id="artery"><option>Unspecified</option><option>LAD</option><option>LCx</option><option>RCA</option><option>Other</option></select></label>
+              <label for="polarity">Vessel contrast<select id="polarity"><option value="dark">Dark on light</option><option value="bright">Light on dark</option></select></label>
+            </div>
+            <div class="trace-buttons">
+              <button class="secondary" id="edit">Edit trace</button>
+              <button class="secondary" id="undo" hidden>Undo</button>
+              <button class="secondary" id="clear" hidden>Clear</button>
+              <button class="primary" id="confirm" hidden>Confirm trace</button>
+            </div>
+          </div>
+        </section>
+        <p class="hint image-credit" id="image-credit" hidden>
+          Image by 6129bm, <a href="https://commons.wikimedia.org/wiki/File:High_degree_stenosis_in_proximal_LAD.jpg" target="_blank" rel="noreferrer">Wikimedia Commons</a>,
+          <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noreferrer">CC BY-SA 3.0</a>. Display contrast adjusted.
+        </p>
+      </section>
+      <div class="results">
+        <section class="card profile" aria-labelledby="profile-title">
+          <div class="card-heading">
+            <h2 id="profile-title">Narrowing profile</h2>
+            <span class="chip" id="coverage">Awaiting trace</span>
+          </div>
+          <div class="chart-toolbar" id="chart-toolbar" hidden>
+            <div class="chart-legend">
+              <span>Baseline</span>
+              <span class="simulated-key" id="sim-key" hidden>Simulated</span>
+              <span class="stent-key">Stents</span>
+            </div>
+            <button type="button" class="chart-detail" id="edge-details" aria-pressed="false" aria-controls="chart edge-legend" hidden>Edge details</button>
+          </div>
+          <div class="chart-legend edge-legend" id="edge-legend" hidden>
+            <span class="faint-key" id="faint-key" hidden>Faint edges</span>
+            <span class="tracked-key" id="tracked-key" hidden>Tracked edges</span>
+            <span class="gap-key" id="gap-key" hidden>Unmeasured</span>
+          </div>
+          <div id="chart" aria-label="Narrowing versus position along the traced artery"></div>
+          <div class="chart-footer">
+            <p class="hint" id="cursor" aria-live="off">Hover to locate a point on the angiogram.</p>
+            <p class="hint chart-note" id="guide-note" hidden>Dashed sections mark gaps.</p>
+          </div>
+        </section>
+        <section class="card planning" aria-labelledby="stent-title">
+          <div class="card-heading">
+            <h2 id="stent-title" tabindex="-1">Stent plan</h2>
+            <span class="chip" id="span-chip">—</span>
+          </div>
+          <p class="hint plan-empty" id="plan-empty">Confirm the vessel trace to plan stents.</p>
+          <fieldset id="plan" aria-labelledby="stent-title" hidden disabled>
+            <div class="stent-row">
+              <label for="stent-select">Stent<select id="stent-select"></select></label>
+              <button type="button" class="secondary" id="add-stent">+ Add stent</button>
+              <button type="button" class="secondary" id="remove-stent" aria-label="Remove selected stent" hidden>Remove</button>
+            </div>
+            <div class="plan-editor">
+              <div class="plan-grid">
+                <label for="preset">Stent length<select id="preset"><option value="0">Custom span</option><option value="15">Fixed · 15% of trace</option><option value="25">Fixed · 25% of trace</option><option value="40">Fixed · 40% of trace</option></select></label>
+                <label for="target">Target width <span>% of reference</span><input id="target" type="number" min="50" max="100" step="1" value="95"></label>
+              </div>
+              <div class="position-tools">
+                <div class="span-controls" role="group" aria-labelledby="span-title">
+                  <h3 id="span-title">Position along trace</h3>
+                  <div class="span-control">
+                    <label for="span-start" id="start-label">Start</label><input id="span-start" type="range" min="0" max="68" value="34">
+                    <div class="percent-input"><input id="start-value" type="number" min="0" max="68" value="34" aria-label="Start position in percent"><span aria-hidden="true">%</span></div>
+                  </div>
+                  <div class="span-control">
+                    <label for="span-end">End</label><input id="span-end" type="range" min="39" max="100" value="73">
+                    <div class="percent-input"><input id="end-value" type="number" min="39" max="100" value="73" aria-label="End position in percent"><span aria-hidden="true">%</span></div>
+                  </div>
+                </div>
+                <div class="place-actions">
+                  <button type="button" class="secondary small" id="place-start" aria-pressed="false">Pick start on graph</button>
+                  <button type="button" class="secondary small" id="place-end" aria-pressed="false">Pick end on graph</button>
+                </div>
+              </div>
+            </div>
+            <p class="hint overlap-note" id="overlap-note" hidden>In an overlap, the simulation uses the larger local widening.</p>
+            <div class="run-row">
+              <div class="plan-feedback" role="status">
+                <div id="span-note" class="hint">Confirm a trace to set a span.</div>
+                <strong id="span-result" hidden></strong>
+              </div>
+              <button type="button" class="primary" id="run">Run simulation</button>
+            </div>
+          </fieldset>
+        </section>
+      </div>
+    </div>
+    <footer>
+      <p>Research demonstration only. Widths are image-based estimates. No calibration, pressure or flow prediction.</p>
+      <div><a href="/sample-single.dcm" download="cathlab-synthetic-single.dcm">Example DICOM</a><a href="/sample-cine.dcm" download="cathlab-synthetic-cine.dcm">Example cine</a></div>
+    </footer>
+  </main>
+</body>
+</html>

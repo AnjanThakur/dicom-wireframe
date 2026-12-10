@@ -1,0 +1,9 @@
+{
+  "error": {
+    "code": "STATE.ORDERING_VIOLATION",
+    "message": "Hemodynamic analysis cannot start because extraction has not completed successfully.",
+    "details": {
+      "required": "stage_a complete with outcome success"
+    }
+  }
+}

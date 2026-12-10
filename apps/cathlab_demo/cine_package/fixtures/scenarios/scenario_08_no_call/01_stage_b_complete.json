@@ -1,0 +1,20 @@
+{
+  "job_id": "job-b-008",
+  "case_id": "case-0001",
+  "type": "stage_b",
+  "status": "Complete",
+  "analysis_version": 1,
+  "created_at": "2026-12-08T10:00:00Z",
+  "reasons": [],
+  "queue_position": null,
+  "stage": null,
+  "elapsed_seconds": null,
+  "outcome": {
+    "status": "success",
+    "reason_codes": [],
+    "has_curve": true,
+    "has_residual": true,
+    "has_envelope": true
+  },
+  "virtual_stent_params": null
+}

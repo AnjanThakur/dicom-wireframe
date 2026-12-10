@@ -1,0 +1,32 @@
+{
+  "input_hashes": {
+    "vessel_selection": "7f29242bb70f682e1f185461e499429846829af94b889df2c679b5b3c6fc2560",
+    "cine_volume": "d7407cc522bbf8465601680f25307741b000282dad622f29cf6cee9ab4d74e2d",
+    "motion_estimate": "d9450e0fee155ce3edc2c6cd880befdd4da168bc19d93cb6424cd389322cae5b",
+    "vessel_geometry": "e04eb7244af42127e5aa4a25cc894f77cbd29980d9094b04d803f1880ff7577e",
+    "transit_signal_set": "8d1f90977561d8050d2159c54dd39a1e4b9412d687d0b510748ffebc0ca03a25",
+    "inversion_observations": "da1c3a34943b52b8afbd886e90ddbaa2531d818d4637cdaece9b767fcd911ac9",
+    "parameter_prior": "a3889b98e1ee7bd3c56de6fda764f894d4f9b350c5bf18c57b974292b17228ef",
+    "posterior": "a92061c860234e649a73deccb93ec1ad952f92d14c109b7ec9c8a91625091a95",
+    "curve": "e040afdf3425d06824d387715176ad4a58e9bdcf3e156a1d12f97c51e300a486",
+    "solver": "68576bc7a9c479ed5063cb8b7a790c1a70baed33aea5eddfb9c9cabebbf73c6c"
+  },
+  "engine_version": "mock-engine-0.1.0",
+  "discrepancy_version": "mock-discrepancy-0.1.0",
+  "config_hash": "c16c5823aa1a448cc0111f46ed0f45818908f287bb5f74356b937e2e83664d57",
+  "schema_versions": {
+    "vessel_selection": "0.3.0",
+    "cine_volume": "0.3.0",
+    "motion_estimate": "0.3.0",
+    "vessel_geometry": "0.3.0",
+    "transit_signal_set": "0.3.0",
+    "inversion_observations": "0.3.0",
+    "parameter_prior": "0.3.0",
+    "posterior": "0.3.0",
+    "forward_result": "0.3.0",
+    "pressure_loss_curve": "0.3.0",
+    "clinical_result": "0.3.0",
+    "virtual_stent_result": "0.3.0"
+  },
+  "timestamp_utc": "2024-01-01T00:00:00+00:00"
+}

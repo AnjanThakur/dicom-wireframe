@@ -1,0 +1,13 @@
+{
+  "series_id": "ser-0001",
+  "case_id": "case-0001",
+  "n_frames": 30,
+  "fps": 7.5,
+  "pixel_spacing_mm": [
+    0.2,
+    0.2
+  ],
+  "uploaded_at": "2026-12-08T10:00:00Z",
+  "precheck_status": "passed_with_warnings",
+  "quality_metrics_display": "30 frames, 7.5 fps, 0.20 mm/px"
+}

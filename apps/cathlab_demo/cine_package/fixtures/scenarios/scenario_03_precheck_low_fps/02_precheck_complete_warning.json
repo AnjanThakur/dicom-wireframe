@@ -1,0 +1,30 @@
+{
+  "job_id": "job-p-003",
+  "case_id": "case-0001",
+  "type": "precheck",
+  "status": "Complete",
+  "analysis_version": 1,
+  "created_at": "2026-12-08T10:00:00Z",
+  "reasons": [
+    {
+      "code": "PRECHECK.LOW_FPS",
+      "severity": "warning",
+      "origin": "precheck",
+      "user_message": "Pre-check: frame rate appears below the recommended minimum.",
+      "remediation": "You may proceed to vessel selection, but analysis is likely to stop at the quality gate."
+    }
+  ],
+  "queue_position": null,
+  "stage": null,
+  "elapsed_seconds": null,
+  "outcome": {
+    "status": "success",
+    "reason_codes": [
+      "PRECHECK.LOW_FPS"
+    ],
+    "has_curve": true,
+    "has_residual": true,
+    "has_envelope": true
+  },
+  "virtual_stent_params": null
+}

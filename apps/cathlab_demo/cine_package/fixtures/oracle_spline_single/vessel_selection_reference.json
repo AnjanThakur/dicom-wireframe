@@ -1,0 +1,43 @@
+{
+  "accepted": true,
+  "vessel_seeds": [
+    {
+      "seed_id": "seed_01",
+      "x_px": 340.1351,
+      "y_px": 136.4876
+    },
+    {
+      "seed_id": "seed_02",
+      "x_px": 308.5841,
+      "y_px": 206.6032
+    },
+    {
+      "seed_id": "seed_03",
+      "x_px": 260.9306,
+      "y_px": 267.9836
+    },
+    {
+      "seed_id": "seed_04",
+      "x_px": 206.9479,
+      "y_px": 325.6168
+    },
+    {
+      "seed_id": "seed_05",
+      "x_px": 155.2562,
+      "y_px": 386.0563
+    },
+    {
+      "seed_id": "seed_06",
+      "x_px": 117.4004,
+      "y_px": 454.2347
+    }
+  ],
+  "branch_seeds": [],
+  "selection_hash": "e8945a9618296ec178f4be055b06335dc5cfd39080ec6daea162bcf12022b6bc",
+  "frame_index": 16,
+  "analysis_version": 1,
+  "validation": {
+    "valid": true,
+    "reasons": []
+  }
+}

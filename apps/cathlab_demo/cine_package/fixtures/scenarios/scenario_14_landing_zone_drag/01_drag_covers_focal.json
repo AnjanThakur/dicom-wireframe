@@ -1,0 +1,16 @@
+{
+  "interval": {
+    "proximal_arc_mm": 33.0,
+    "distal_arc_mm": 48.0,
+    "clears_focal": true
+  },
+  "residual": {
+    "category": "in_stent_focal",
+    "confidence": 0.8638
+  },
+  "envelope": {
+    "modifiable_edge": false,
+    "lever": null
+  },
+  "notices": []
+}

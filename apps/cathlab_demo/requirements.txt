@@ -1,0 +1,5 @@
+numpy>=2.0,<3
+pillow>=10,<13
+plotly>=5.18,<7
+pydicom>=3.0,<4
+

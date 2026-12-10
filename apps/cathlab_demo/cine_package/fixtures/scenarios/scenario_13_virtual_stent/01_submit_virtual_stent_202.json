@@ -1,0 +1,18 @@
+{
+  "job_id": "job-v-013",
+  "case_id": "case-0001",
+  "type": "stage_v",
+  "status": "Queued",
+  "analysis_version": 1,
+  "created_at": "2026-12-08T10:00:00Z",
+  "reasons": [],
+  "queue_position": 1,
+  "stage": null,
+  "elapsed_seconds": null,
+  "outcome": null,
+  "virtual_stent_params": {
+    "proximal_arc_mm": 38.0,
+    "distal_arc_mm": 46.0,
+    "stent_diameter_mm": 3.0
+  }
+}

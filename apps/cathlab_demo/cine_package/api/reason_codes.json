@@ -1,0 +1,232 @@
+{
+  "registry_version": "0.1.0",
+  "contract": "XINV-6 \u2014 all reason codes are namespaced by origin. user_message copy is normative: the UI displays it verbatim and never writes its own clinical copy.",
+  "severities": [
+    "info",
+    "warning",
+    "error",
+    "hard_stop"
+  ],
+  "origins": [
+    "precheck",
+    "cineio",
+    "reconstruction",
+    "transport",
+    "fusion",
+    "persistence",
+    "evaluation",
+    "system"
+  ],
+  "codes": {
+    "UPLOAD.NOT_DICOM": {
+      "severity": "error",
+      "origin": "precheck",
+      "user_message": "The uploaded file is not a valid DICOM file.",
+      "remediation": "Export the cine series again from the angiography system and re-upload."
+    },
+    "UPLOAD.CORRUPT_DICOM": {
+      "severity": "error",
+      "origin": "precheck",
+      "user_message": "The DICOM file could not be read (corrupt or truncated).",
+      "remediation": "Re-export the series. If the problem persists, contact your PACS administrator."
+    },
+    "UPLOAD.UNSUPPORTED_TRANSFER_SYNTAX": {
+      "severity": "error",
+      "origin": "precheck",
+      "user_message": "This DICOM compression format is not supported.",
+      "remediation": "Export uncompressed or with a standard transfer syntax."
+    },
+    "UPLOAD.WRONG_MODALITY": {
+      "severity": "error",
+      "origin": "precheck",
+      "user_message": "Only X-ray angiographic (XA) cine series are supported.",
+      "remediation": "Upload a cine angiogram series."
+    },
+    "UPLOAD.TOO_LARGE": {
+      "severity": "error",
+      "origin": "precheck",
+      "user_message": "The upload exceeds the 500 MB size limit.",
+      "remediation": "Upload a single cine series rather than a full study."
+    },
+    "CINEIO.INSUFFICIENT_FRAMES": {
+      "severity": "hard_stop",
+      "origin": "cineio",
+      "user_message": "The cine series has too few frames for analysis.",
+      "remediation": "Use a longer acquisition covering full contrast transit."
+    },
+    "CINEIO.LOW_FPS": {
+      "severity": "hard_stop",
+      "origin": "cineio",
+      "user_message": "The frame rate is below the minimum required for transit-time analysis.",
+      "remediation": "Reacquire at a higher frame rate if clinically appropriate."
+    },
+    "CINEIO.EXCESSIVE_MOTION": {
+      "severity": "hard_stop",
+      "origin": "cineio",
+      "user_message": "Excessive patient or cardiac motion prevents reliable analysis.",
+      "remediation": "Use a different acquisition with less motion."
+    },
+    "CINEIO.LOW_SNR": {
+      "severity": "hard_stop",
+      "origin": "cineio",
+      "user_message": "Image quality is insufficient for vessel extraction.",
+      "remediation": "Use a different acquisition."
+    },
+    "PRECHECK.LOW_FPS": {
+      "severity": "warning",
+      "origin": "precheck",
+      "user_message": "Pre-check: frame rate appears below the recommended minimum.",
+      "remediation": "You may proceed to vessel selection, but analysis is likely to stop at the quality gate."
+    },
+    "PRECHECK.MOTION_DETECTED": {
+      "severity": "warning",
+      "origin": "precheck",
+      "user_message": "Pre-check: significant motion detected in this series.",
+      "remediation": "Consider selecting a different series before running analysis."
+    },
+    "RECON.CENTERLINE_FAILED": {
+      "severity": "hard_stop",
+      "origin": "reconstruction",
+      "user_message": "The vessel centerline could not be traced from the selected points.",
+      "remediation": "Try selecting the vessel again with points closer to the vessel path."
+    },
+    "RECON.DIAMETER_EXTRACTION_FAILED": {
+      "severity": "hard_stop",
+      "origin": "reconstruction",
+      "user_message": "Vessel diameter could not be measured reliably along the selected segment.",
+      "remediation": "Select a different vessel segment or a different acquisition."
+    },
+    "RECON.TIC_FAILED": {
+      "severity": "hard_stop",
+      "origin": "reconstruction",
+      "user_message": "Contrast transit timing could not be extracted from this series.",
+      "remediation": "Use an acquisition with clearer contrast transit through the selected vessel."
+    },
+    "RECON.INSUFFICIENT_CONTRAST": {
+      "severity": "hard_stop",
+      "origin": "reconstruction",
+      "user_message": "Contrast opacification is insufficient for analysis.",
+      "remediation": "Use an acquisition with stronger vessel opacification."
+    },
+    "RECON.MOTION_ESTIMATION_FAILED": {
+      "severity": "hard_stop",
+      "origin": "reconstruction",
+      "user_message": "Vessel motion or pulsatile radius change could not be estimated reliably.",
+      "remediation": "Use an acquisition with a clearer vessel trajectory and less non-cardiac motion."
+    },
+    "TRANSPORT.NON_CONVERGENCE": {
+      "severity": "error",
+      "origin": "transport",
+      "user_message": "The hemodynamic calculation did not converge for this vessel.",
+      "remediation": "Results are unavailable for this analysis. You may re-select the vessel and try again."
+    },
+    "TRANSPORT.GEOMETRY_DEGENERATE": {
+      "severity": "error",
+      "origin": "transport",
+      "user_message": "The extracted vessel geometry is not suitable for hemodynamic calculation.",
+      "remediation": "Select a different vessel segment."
+    },
+    "FUSION.INVERSION_FAILED": {
+      "severity": "error",
+      "origin": "fusion",
+      "user_message": "Physiology estimation could not be completed for this vessel.",
+      "remediation": "Results are unavailable for this analysis."
+    },
+    "FUSION.INSUFFICIENT_OBSERVATIONS": {
+      "severity": "error",
+      "origin": "fusion",
+      "user_message": "Not enough contrast-transit information to estimate physiology.",
+      "remediation": "Use an acquisition with a longer, clearer contrast passage."
+    },
+    "FUSION.ENVELOPE_UNAVAILABLE": {
+      "severity": "warning",
+      "origin": "fusion",
+      "user_message": "The expansion envelope could not be characterized for this analysis.",
+      "remediation": "Other results remain valid. Interpret residual pattern with caution."
+    },
+    "PERSIST.WRITE_FAILED": {
+      "severity": "error",
+      "origin": "persistence",
+      "user_message": "A system error occurred while saving results. No partial results are shown.",
+      "remediation": "Contact your system administrator."
+    },
+    "PERSIST.STARTUP_HASH_MISMATCH": {
+      "severity": "error",
+      "origin": "persistence",
+      "user_message": "The analysis environment failed its integrity check. No analysis was performed.",
+      "remediation": "Contact your system administrator."
+    },
+    "EVAL.NO_FOCAL_COMPONENT": {
+      "severity": "info",
+      "origin": "evaluation",
+      "user_message": "No focal region of disturbance was identified along this vessel.",
+      "remediation": null
+    },
+    "EVAL.INTERVAL_DOES_NOT_CLEAR": {
+      "severity": "info",
+      "origin": "evaluation",
+      "user_message": "The current interval does not cover the full focal region.",
+      "remediation": null
+    },
+    "SYSTEM.WORKSTATION_UNAVAILABLE": {
+      "severity": "error",
+      "origin": "system",
+      "user_message": "The analysis compute resource is currently unavailable. This is a system issue, not a problem with your data.",
+      "remediation": "Try again later or contact your system administrator."
+    },
+    "SYSTEM.JOB_TIMEOUT": {
+      "severity": "error",
+      "origin": "system",
+      "user_message": "The analysis exceeded its time limit and was stopped. This is a system issue, not a problem with your data.",
+      "remediation": "Try again. If the problem persists, contact your system administrator."
+    },
+    "SYSTEM.QUEUE_FULL": {
+      "severity": "warning",
+      "origin": "system",
+      "user_message": "The analysis queue is currently full.",
+      "remediation": "Wait for running analyses to complete, then submit again."
+    },
+    "SYSTEM.CANCELLED_BY_USER": {
+      "severity": "info",
+      "origin": "system",
+      "user_message": "Analysis cancelled.",
+      "remediation": null
+    },
+    "PERSIST.CURVE_SEMANTIC_INVALID": {
+      "severity": "error",
+      "origin": "persistence",
+      "user_message": "A system error occurred while validating results. No results are shown.",
+      "remediation": "Contact your system administrator."
+    },
+    "PERSIST.SUPPRESSION_FAILURE": {
+      "severity": "error",
+      "origin": "persistence",
+      "user_message": "A system error occurred while preparing results. No results are shown.",
+      "remediation": "Contact your system administrator."
+    },
+    "PERSIST.SEAL_INCONSISTENT": {
+      "severity": "error",
+      "origin": "persistence",
+      "user_message": "A system error occurred while finalizing results. No results are shown.",
+      "remediation": "Contact your system administrator."
+    },
+    "EVAL.INTERVAL_INVERTED": {
+      "severity": "info",
+      "origin": "evaluation",
+      "user_message": "The distal landing point must be downstream of the proximal landing point.",
+      "remediation": null
+    },
+    "EVAL.INTERVAL_OUT_OF_VESSEL": {
+      "severity": "info",
+      "origin": "evaluation",
+      "user_message": "The landing interval extends beyond the analyzed vessel.",
+      "remediation": null
+    },
+    "EVAL.STENT_DIAMETER_INVALID": {
+      "severity": "info",
+      "origin": "evaluation",
+      "user_message": "The specified stent diameter is outside the realistic range.",
+      "remediation": null
+    }
+  }
+}

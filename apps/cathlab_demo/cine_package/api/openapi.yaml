@@ -1,0 +1,910 @@
+openapi: 3.0.3
+info:
+  title: Cine Physiology — Control Plane API
+  version: 1.0.0-ui-freeze
+  description: |
+    Frozen API contract for the UI client. Constitutional constraints:
+    - No endpoint ever returns dimensional pressure values (mmHg), distal or
+      scalar aggregate indices, or fused scores. Curves are NON-DIMENSIONAL.
+    - `no_call` is a successful clinical outcome, never an error.
+    - All reason codes come from the namespaced registry (reason_codes.json, XINV-6).
+    - Case status is derived server-side; the UI never computes state.
+    See docs/state_machine.md for lifecycle rules and docs/ui_behavior_notes.md
+    for rendering rules.
+  x-reason-registry: reason_codes.json (registry_version 0.1.0)
+  x-freeze-note: "UI contract v1 frozen for intern handoff. Additive extraction display endpoint included before freeze."
+
+servers:
+  - url: /api/v1
+
+tags:
+  - name: identity
+  - name: cases
+  - name: series
+  - name: selection
+  - name: jobs
+  - name: results
+  - name: extraction
+  - name: system
+
+paths:
+  /health:
+    get:
+      tags: [system]
+      summary: Liveness check — lets the UI distinguish server-down from job-failed
+      operationId: getHealth
+      responses:
+        '200':
+          description: Service healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, api_version, registry_version]
+                properties:
+                  status: {type: string, enum: [ok]}
+                  api_version: {type: string}
+                  registry_version: {type: string}
+                  compute_available: {type: boolean, description: "false = workstation fleet down; submissions will fail with SYSTEM.WORKSTATION_UNAVAILABLE"}
+
+  /reason-codes:
+    get:
+      tags: [system]
+      summary: Full reason-code registry (code -> severity, copy, remediation)
+      operationId: getReasonCodes
+      responses:
+        '200':
+          description: The registry, identical in content to reason_codes.json
+          content:
+            application/json:
+              schema: {type: object}
+
+  /me:
+    get:
+      tags: [identity]
+      summary: Authenticated operator identity
+      operationId: getMe
+      responses:
+        '200':
+          description: Operator identity
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user_id, display_name, roles]
+                properties:
+                  user_id: {type: string}
+                  display_name: {type: string}
+                  roles: {type: array, items: {type: string, enum: [operator, admin]}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+
+  /cases:
+    get:
+      tags: [cases]
+      summary: List cases owned by the operator (excludes archived by default)
+      operationId: listCases
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, default: 50, maximum: 200}}
+        - {name: offset, in: query, schema: {type: integer, default: 0}}
+        - {name: include_archived, in: query, schema: {type: boolean, default: false}}
+      responses:
+        '200':
+          description: Page of cases with derived status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cases, total, limit, offset]
+                properties:
+                  total: {type: integer}
+                  limit: {type: integer}
+                  offset: {type: integer}
+                  cases:
+                    type: array
+                    items: {$ref: '#/components/schemas/CaseSummary'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      tags: [cases]
+      summary: Create a case
+      operationId: createCase
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [label]
+              properties:
+                label: {type: string, description: "operator-local label — never patient name"}
+                accession_number: {type: string, nullable: true, description: "optional anonymous accession reference"}
+      responses:
+        '201':
+          description: Case created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CaseDetail'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+
+  /cases/{caseId}:
+    get:
+      tags: [cases]
+      summary: Case detail with jobs summary and current analysis version
+      operationId: getCase
+      parameters: [{$ref: '#/components/parameters/caseId'}]
+      responses:
+        '200':
+          description: Case detail
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CaseDetail'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /cases/{caseId}/archive:
+    post:
+      tags: [cases]
+      summary: Archive (soft-delete) a case. Data and provenance are retained; no new jobs accepted.
+      operationId: archiveCase
+      parameters: [{$ref: '#/components/parameters/caseId'}]
+      responses:
+        '200':
+          description: Case archived
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CaseDetail'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /cases/{caseId}/series:
+    get:
+      tags: [series]
+      summary: List series for a case
+      operationId: listSeries
+      parameters: [{$ref: '#/components/parameters/caseId'}]
+      responses:
+        '200':
+          description: Series list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [series]
+                properties:
+                  series:
+                    type: array
+                    items: {$ref: '#/components/schemas/SeriesMeta'}
+    post:
+      tags: [series]
+      summary: Upload a cine DICOM series (multipart, max 500 MB)
+      description: |
+        Upload-time rejections (422) are distinct from pre-check failures:
+        UPLOAD.NOT_DICOM, UPLOAD.CORRUPT_DICOM, UPLOAD.UNSUPPORTED_TRANSFER_SYNTAX,
+        UPLOAD.WRONG_MODALITY, UPLOAD.TOO_LARGE.
+      operationId: uploadSeries
+      parameters: [{$ref: '#/components/parameters/caseId'}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        '201':
+          description: Series accepted
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SeriesMeta'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413':
+          description: Upload exceeds 500 MB
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+
+  /cases/{caseId}/series/{seriesId}:
+    get:
+      tags: [series]
+      summary: Series metadata incl. display-ready quality metrics
+      operationId: getSeries
+      parameters: [{$ref: '#/components/parameters/caseId'}, {$ref: '#/components/parameters/seriesId'}]
+      responses:
+        '200':
+          description: Series metadata
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SeriesMeta'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      tags: [series]
+      summary: Delete a series — only if no job has consumed it
+      operationId: deleteSeries
+      parameters: [{$ref: '#/components/parameters/caseId'}, {$ref: '#/components/parameters/seriesId'}]
+      responses:
+        '204': {description: Series deleted}
+        '409':
+          description: Series already consumed by a job — cannot delete (provenance)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+
+  /cases/{caseId}/series/{seriesId}/frames/{frameIndex}:
+    get:
+      tags: [series]
+      summary: De-identified rendered frame for browser scrubbing/clicking
+      operationId: getFrame
+      parameters:
+        - {$ref: '#/components/parameters/caseId'}
+        - {$ref: '#/components/parameters/seriesId'}
+        - {name: frameIndex, in: path, required: true, schema: {type: integer, minimum: 0}}
+      responses:
+        '200':
+          description: Rendered frame image
+          content:
+            image/png:
+              schema: {type: string, format: binary}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /cases/{caseId}/series/{seriesId}/precheck:
+    post:
+      tags: [series]
+      summary: Run fast non-authoritative pre-check on a series
+      description: Pre-check is advisory only. The authoritative quality gate runs inside Stage A. A passed pre-check does NOT guarantee analysis success.
+      operationId: runPrecheck
+      parameters: [{$ref: '#/components/parameters/caseId'}, {$ref: '#/components/parameters/seriesId'}]
+      responses:
+        '202':
+          description: Pre-check job created (usually completes in seconds)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Job'}
+
+  /cases/{caseId}/series/{seriesId}/vessel-selection:
+    post:
+      tags: [selection]
+      summary: Submit typed vessel and branch seed points on a specific frame
+      description: |
+        vessel_seeds are pixel coordinates captured from clicks along the selected
+        diseased vessel, ordered proximal -> distal, minimum 6. These same seeds
+        become canonical TIC landmarks. branch_seeds optionally mark daughter-vessel
+        takeoff events and support both parent-downstream and daughter-origin/direction
+        roles. Accepted selection increments analysis_version and invalidates any
+        downstream ordering chain.
+      operationId: submitVesselSelection
+      parameters: [{$ref: '#/components/parameters/caseId'}, {$ref: '#/components/parameters/seriesId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [frame_index, vessel_seeds, branch_seeds]
+              properties:
+                frame_index: {type: integer, minimum: 0}
+                vessel_seeds:
+                  type: array
+                  minItems: 6
+                  items:
+                    type: object
+                    required: [seed_id, x_px, y_px]
+                    properties:
+                      seed_id: {type: string}
+                      x_px: {type: number}
+                      y_px: {type: number}
+                branch_seeds:
+                  type: array
+                  items:
+                    type: object
+                    required: [branch_seed_id, branch_group_id, role, x_px, y_px]
+                    properties:
+                      branch_seed_id: {type: string}
+                      branch_group_id: {type: string}
+                      role:
+                        type: string
+                        enum: [parent_immediately_downstream_of_branch, daughter_ostium, proximal_daughter_direction]
+                      x_px: {type: number}
+                      y_px: {type: number}
+      responses:
+        '200':
+          description: Selection validated; echoes accepted seeds for overlay rendering
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accepted, vessel_seeds, branch_seeds, analysis_version, validation]
+                properties:
+                  accepted: {type: boolean}
+                  vessel_seeds:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        seed_id: {type: string}
+                        x_px: {type: number}
+                        y_px: {type: number}
+                  branch_seeds:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        branch_seed_id: {type: string}
+                        branch_group_id: {type: string}
+                        role: {type: string}
+                        x_px: {type: number}
+                        y_px: {type: number}
+                  selection_hash: {type: string}
+                  frame_index: {type: integer}
+                  analysis_version: {type: integer}
+                  validation:
+                    type: object
+                    required: [valid, reasons]
+                    properties:
+                      valid: {type: boolean}
+                      reasons: {type: array, items: {$ref: '#/components/schemas/Reason'}}
+        '422': {$ref: '#/components/responses/ValidationError'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  /cases/{caseId}/jobs:
+    get:
+      tags: [jobs]
+      summary: List jobs for a case, newest first
+      operationId: listJobs
+      parameters: [{$ref: '#/components/parameters/caseId'}]
+      responses:
+        '200':
+          description: Job list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobs]
+                properties:
+                  jobs: {type: array, items: {$ref: '#/components/schemas/Job'}}
+    post:
+      tags: [jobs]
+      summary: Submit a compute job (stage_a | stage_b)
+      description: |
+        Hard-gate ordering enforced (409 on violation) — see docs/state_machine.md section 4.
+        Idempotent: if an identical active job exists for this analysis version,
+        returns 200 with the existing job instead of creating a duplicate.
+        stage_v jobs are created via /virtual-stent, not here.
+      operationId: submitJob
+      parameters: [{$ref: '#/components/parameters/caseId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, series_id]
+              properties:
+                type: {type: string, enum: [stage_a, stage_b]}
+                series_id: {type: string}
+      responses:
+        '200':
+          description: Existing active job returned (idempotent dedup)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Job'}
+        '201':
+          description: Job created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Job'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503':
+          description: Compute fleet unavailable — SYSTEM.WORKSTATION_UNAVAILABLE
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+
+  /jobs/{jobId}:
+    get:
+      tags: [jobs]
+      summary: Poll job status
+      operationId: getJob
+      parameters:
+        - {name: jobId, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Job state. Queued carries queue_position; Running carries stage + elapsed_seconds; Complete carries outcome; Failed carries error/hard_stop reasons.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Job'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /jobs/{jobId}/cancel:
+    post:
+      tags: [jobs]
+      summary: Request cancellation (best-effort; job may complete first — re-poll for final state)
+      operationId: cancelJob
+      parameters:
+        - {name: jobId, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Current job state after cancel request
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Job'}
+        '409':
+          description: Job already terminal — cannot cancel
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+
+  /cases/{caseId}/extraction:
+    get:
+      tags: [extraction]
+      summary: Stage A extraction display artifact (centerline, diameter, and normalized TICs)
+      description: |
+        Available only after stage_a is Complete with outcome success for the requested
+        analysis version. This is a display-safe extraction artifact for anatomy overlay,
+        diameter plots, and normalized time-intensity-curve visualization. TIC values are
+        normalized contrast intensity, not pressure data. No dimensional pressure values,
+        scalar aggregate indices, or fused scores are present.
+      operationId: getExtractionDisplay
+      parameters:
+        - {$ref: '#/components/parameters/caseId'}
+        - {name: version, in: query, schema: {type: integer}, description: "analysis version; default latest"}
+      responses:
+        '200':
+          description: Extraction display artifact
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ExtractionDisplay'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: No successful Stage A extraction exists yet
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+
+  /cases/{caseId}/results:
+    get:
+      tags: [results]
+      summary: Latest analysis results (non-dimensional curve, residual, envelope, landing interval)
+      description: |
+        Results are scoped to analysis_version. Everything is non-dimensional;
+        no scalar aggregate or distal value exists anywhere in this payload.
+      operationId: getResults
+      parameters:
+        - {$ref: '#/components/parameters/caseId'}
+        - {name: version, in: query, schema: {type: integer}, description: "analysis version; default latest"}
+      responses:
+        '200':
+          description: Analysis results
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AnalysisResults'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: No completed analysis exists yet
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+
+  /cases/{caseId}/landing-zone:
+    post:
+      tags: [results]
+      summary: Interactive landing-zone re-evaluation (fast, <2s — poll-free synchronous endpoint)
+      operationId: evaluateLandingZone
+      parameters: [{$ref: '#/components/parameters/caseId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [proximal_arc_mm, distal_arc_mm]
+              properties:
+                proximal_arc_mm: {type: number}
+                distal_arc_mm: {type: number}
+      responses:
+        '200':
+          description: Updated interval evaluation — arithmetic on sealed baseline curve only
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [interval, residual, envelope]
+                properties:
+                  interval: {$ref: '#/components/schemas/LandingInterval'}
+                  residual: {$ref: '#/components/schemas/ResidualPattern'}
+                  envelope: {$ref: '#/components/schemas/ExpansionEnvelope'}
+                  notices: {type: array, items: {$ref: '#/components/schemas/Reason'}, description: "e.g. EVAL.INTERVAL_DOES_NOT_CLEAR"}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  /cases/{caseId}/virtual-stent:
+    post:
+      tags: [results]
+      summary: Submit virtual-stent simulation (creates a stage_v job)
+      operationId: submitVirtualStent
+      parameters: [{$ref: '#/components/parameters/caseId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [proximal_arc_mm, distal_arc_mm, stent_diameter_mm]
+              properties:
+                proximal_arc_mm: {type: number}
+                distal_arc_mm: {type: number}
+                stent_diameter_mm: {type: number, exclusiveMinimum: 0.5, maximum: 6.0}
+      responses:
+        '202':
+          description: stage_v job created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Job'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+
+  /cases/{caseId}/virtual-stents:
+    get:
+      tags: [results]
+      summary: List virtual-stent simulations for comparison overlays
+      operationId: listVirtualStents
+      parameters: [{$ref: '#/components/parameters/caseId'}]
+      responses:
+        '200':
+          description: Virtual stent records, newest first. Curves share the baseline arc-length axis for direct overlay.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [virtual_stents]
+                properties:
+                  virtual_stents:
+                    type: array
+                    items: {$ref: '#/components/schemas/VirtualStentRecord'}
+
+  /cases/{caseId}/provenance:
+    get:
+      tags: [results]
+      summary: Provenance ledger record for the current analysis version
+      operationId: getProvenance
+      parameters: [{$ref: '#/components/parameters/caseId'}]
+      responses:
+        '200':
+          description: Provenance ledger
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProvenanceLedger'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /cases/{caseId}/report:
+    get:
+      tags: [results]
+      summary: Export case report artifact (results + provenance) for the patient record
+      description: JSON in v1; PDF rendering is a future addition. The report is a clinical artifact — contents frozen at export time.
+      operationId: getReport
+      parameters: [{$ref: '#/components/parameters/caseId'}]
+      responses:
+        '200':
+          description: Case report
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [report_version, exported_at, analysis_version, results, provenance]
+                properties:
+                  report_version: {type: string}
+                  exported_at: {type: string, format: date-time}
+                  analysis_version: {type: integer}
+                  results: {$ref: '#/components/schemas/AnalysisResults'}
+                  provenance: {$ref: '#/components/schemas/ProvenanceLedger'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+components:
+  parameters:
+    caseId:
+      name: caseId
+      in: path
+      required: true
+      schema: {type: string}
+    seriesId:
+      name: seriesId
+      in: path
+      required: true
+      schema: {type: string}
+
+  responses:
+    Unauthorized:
+      description: Session expired or missing — re-authenticate via SSO
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    Forbidden:
+      description: Not the case owner
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    Conflict:
+      description: State conflict — ordering violation, archived case, or precondition not met. Error envelope explains which.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    ValidationError:
+      description: Request validation failed — reasons in envelope
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+
+  schemas:
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: {type: string, description: "registry code or HTTP-level code e.g. AUTH.SESSION_EXPIRED, STATE.ORDERING_VIOLATION"}
+            message: {type: string, description: "user-safe display copy"}
+            details: {type: object}
+
+    Reason:
+      type: object
+      required: [code, severity, origin, user_message]
+      properties:
+        code: {type: string, description: "namespaced registry code (XINV-6)"}
+        severity: {type: string, enum: [info, warning, error, hard_stop]}
+        origin: {type: string, enum: [precheck, cineio, reconstruction, transport, fusion, persistence, evaluation, system]}
+        user_message: {type: string, description: "display verbatim — normative copy"}
+        remediation: {type: string, nullable: true}
+
+    CaseSummary:
+      type: object
+      required: [case_id, label, derived_status, archived, created_at, analysis_version]
+      properties:
+        case_id: {type: string}
+        label: {type: string}
+        derived_status: {type: string, enum: [empty, needs_precheck, needs_vessel_selection, ready_for_analysis, queued, processing, extraction_failed, extraction_complete, analysis_failed, analysis_indeterminate, results_available]}
+        archived: {type: boolean}
+        created_at: {type: string, format: date-time}
+        analysis_version: {type: integer}
+
+    CaseDetail:
+      allOf:
+        - {$ref: '#/components/schemas/CaseSummary'}
+        - type: object
+          properties:
+            accession_number: {type: string, nullable: true}
+            series: {type: array, items: {$ref: '#/components/schemas/SeriesMeta'}}
+            jobs: {type: array, items: {$ref: '#/components/schemas/Job'}, description: "most recent job per type"}
+            active_notices: {type: array, items: {$ref: '#/components/schemas/Reason'}, description: "currently relevant warnings/info for banner display"}
+
+    SeriesMeta:
+      type: object
+      required: [series_id, case_id, n_frames, fps, pixel_spacing_mm, uploaded_at, precheck_status, quality_metrics_display]
+      properties:
+        series_id: {type: string}
+        case_id: {type: string}
+        n_frames: {type: integer}
+        fps: {type: number}
+        pixel_spacing_mm: {type: array, items: {type: number}, minItems: 2, maxItems: 2}
+        uploaded_at: {type: string, format: date-time}
+        precheck_status: {type: string, enum: [not_run, queued, running, passed, passed_with_warnings, failed]}
+        quality_metrics_display: {type: string, description: "display-ready summary, e.g. '45 frames, 15 fps, 0.18 mm/px' — UI shows verbatim"}
+
+    Job:
+      type: object
+      required: [job_id, case_id, type, status, analysis_version, created_at, reasons]
+      properties:
+        job_id: {type: string}
+        case_id: {type: string}
+        type: {type: string, enum: [precheck, stage_a, stage_b, stage_v]}
+        status: {type: string, enum: [Queued, Running, Complete, Failed, Cancelled]}
+        analysis_version: {type: integer}
+        created_at: {type: string, format: date-time}
+        queue_position: {type: integer, nullable: true, description: "present only while Queued"}
+        stage: {type: string, nullable: true, description: "machine stage while Running, e.g. extraction | inversion | forward_solve"}
+        elapsed_seconds: {type: number, nullable: true, description: "present while Running"}
+        outcome:
+          type: object
+          nullable: true
+          description: "present only when Complete"
+          required: [status, reason_codes, has_curve, has_residual, has_envelope]
+          properties:
+            status: {type: string, enum: [success, partial, indeterminate]}
+            reason_codes: {type: array, items: {type: string}}
+            has_curve: {type: boolean}
+            has_residual: {type: boolean}
+            has_envelope: {type: boolean}
+        reasons:
+          type: array
+          items: {$ref: '#/components/schemas/Reason'}
+        virtual_stent_params:
+          type: object
+          nullable: true
+          description: "present for stage_v jobs"
+          properties:
+            proximal_arc_mm: {type: number}
+            distal_arc_mm: {type: number}
+            stent_diameter_mm: {type: number}
+
+    PressureLossCurve:
+      type: object
+      required: [arc_length_mm, delta_p, ci_low, ci_high]
+      description: NON-DIMENSIONAL — unitless disturbance/loss distribution. No mmHg, no scalar aggregate, no distal index.
+      properties:
+        arc_length_mm: {type: array, items: {type: number}}
+        delta_p: {type: array, items: {type: number}, description: "non-dimensional"}
+        ci_low: {type: array, items: {type: number}}
+        ci_high: {type: array, items: {type: number}}
+
+    ResidualPattern:
+      type: object
+      required: [category, confidence]
+      properties:
+        category: {type: string, enum: [in_stent_focal, edge, diffuse, no_call]}
+        confidence: {type: number, minimum: 0, maximum: 1}
+      description: "no_call is a valid successful outcome — render as neutral information"
+
+    ExpansionEnvelope:
+      type: object
+      required: [modifiable_edge, lever]
+      properties:
+        modifiable_edge: {type: boolean}
+        lever: {type: string, nullable: true, enum: [proximal, distal, both, null]}
+
+    LandingInterval:
+      type: object
+      required: [proximal_arc_mm, distal_arc_mm, clears_focal]
+      properties:
+        proximal_arc_mm: {type: number}
+        distal_arc_mm: {type: number}
+        clears_focal: {type: boolean}
+
+    PointMillimeter:
+      type: object
+      required: [x_mm, y_mm]
+      properties:
+        x_mm: {type: number}
+        y_mm: {type: number}
+
+    PointPixel:
+      type: object
+      required: [x_px, y_px]
+      properties:
+        x_px: {type: number}
+        y_px: {type: number}
+
+    GeometryLandmarkDisplay:
+      type: object
+      required: [landmark_id, kind, arc_fraction]
+      properties:
+        landmark_id: {type: string}
+        kind: {type: string, enum: [proximal_reference, vessel_seed, stenosis_throat, branch_origin, downstream_of_branch, distal_endpoint, user_landmark]}
+        source_seed_id: {type: string, nullable: true}
+        arc_fraction: {type: number, minimum: 0, maximum: 1}
+        centerline_index: {type: integer, nullable: true}
+        confidence: {type: number, nullable: true, minimum: 0, maximum: 1}
+
+    VesselGeometryDisplay:
+      type: object
+      required: [centerline_mm, centerline_px, diameter_mm, arc_length_mm, coordinate_units, arc_length_semantics, landmarks]
+      description: "Display-safe geometry. Diameters are geometric millimetres, not pressure data. centerline_px is a convenience projection for the reference frame; centerline_mm is canonical."
+      properties:
+        centerline_mm: {type: array, items: {$ref: '#/components/schemas/PointMillimeter'}}
+        centerline_px: {type: array, items: {$ref: '#/components/schemas/PointPixel'}}
+        diameter_mm: {type: array, items: {type: number}}
+        arc_length_mm: {type: array, items: {type: number}}
+        coordinate_units: {type: string, enum: [effective_object_plane_mm]}
+        arc_length_semantics: {type: string, enum: [observed_motion_corrected_image_plane]}
+        landmarks: {type: array, items: {$ref: '#/components/schemas/GeometryLandmarkDisplay'}}
+
+    TransitSampleDisplay:
+      type: object
+      required: [sample_id, kind, arc_fraction, tic, normalization, arrival_s, time_to_peak_s, mean_transit_time_s, quality]
+      properties:
+        sample_id: {type: string}
+        kind: {type: string, enum: [proximal_reference, vessel_seed, uniform_arc, stenosis_throat, upstream_of_branch, downstream_of_branch, distal_endpoint, user_landmark]}
+        source_seed_id: {type: string, nullable: true}
+        arc_fraction: {type: number, minimum: 0, maximum: 1}
+        tic: {type: array, items: {type: number}, description: "baseline-subtracted, peak-normalized intensity; unitless"}
+        normalization: {type: string, enum: [baseline_subtracted_peak_normalized]}
+        arrival_s: {type: number, nullable: true}
+        time_to_peak_s: {type: number, nullable: true}
+        mean_transit_time_s: {type: number, nullable: true}
+        quality: {type: string, enum: [good, degraded, missing]}
+
+    TransitDisplay:
+      type: object
+      required: [fps, frame_indices, baseline_frame_indices, samples]
+      properties:
+        fps: {type: number}
+        frame_indices: {type: array, items: {type: integer}}
+        baseline_frame_indices: {type: array, items: {type: integer}}
+        samples: {type: array, items: {$ref: '#/components/schemas/TransitSampleDisplay'}}
+
+    ExtractionDisplay:
+      type: object
+      required: [analysis_version, series_id, reference_frame_index, frame_size_px, effective_pixel_spacing_mm, pixel_spacing_semantics, vessel_geometry_display, transit_display]
+      description: "Display-safe Stage A extraction artifact. It contains normalized intensity and geometric data only; it is not a sealed hemodynamic clinical result."
+      properties:
+        analysis_version: {type: integer}
+        series_id: {type: string}
+        reference_frame_index: {type: integer}
+        frame_size_px: {type: array, items: {type: integer}, minItems: 2, maxItems: 2, description: "[width, height] in detector pixels"}
+        effective_pixel_spacing_mm: {type: number}
+        pixel_spacing_semantics: {type: string, enum: [effective_object_plane]}
+        vessel_geometry_display: {$ref: '#/components/schemas/VesselGeometryDisplay'}
+        transit_display: {$ref: '#/components/schemas/TransitDisplay'}
+
+    AnalysisResults:
+      type: object
+      required: [analysis_version, outcome_status, curve, residual, envelope, landing_interval, job_ids]
+      properties:
+        analysis_version: {type: integer}
+        outcome_status: {type: string, enum: [success, partial, indeterminate]}
+        curve:
+          nullable: true
+          allOf:
+            - {$ref: '#/components/schemas/PressureLossCurve'}
+        residual:
+          nullable: true
+          allOf:
+            - {$ref: '#/components/schemas/ResidualPattern'}
+        envelope:
+          nullable: true
+          allOf:
+            - {$ref: '#/components/schemas/ExpansionEnvelope'}
+        landing_interval: {$ref: '#/components/schemas/LandingInterval'}
+        vessel_geometry_display:
+          type: object
+          nullable: true
+          description: "centerline/diameter arrays for anatomy overlay rendering (diameters are geometric mm — not pressure data)"
+          properties:
+            arc_length_mm: {type: array, items: {type: number}}
+            diameter_mm: {type: array, items: {type: number}}
+        job_ids:
+          type: object
+          properties:
+            stage_a: {type: string}
+            stage_b: {type: string}
+
+    VirtualStentRecord:
+      type: object
+      required: [virtual_stent_id, params, simulated_curve, residual, labeled_simulated, created_at, analysis_version]
+      properties:
+        virtual_stent_id: {type: string}
+        analysis_version: {type: integer}
+        params:
+          type: object
+          properties:
+            proximal_arc_mm: {type: number}
+            distal_arc_mm: {type: number}
+            stent_diameter_mm: {type: number}
+        simulated_curve: {$ref: '#/components/schemas/PressureLossCurve'}
+        residual: {$ref: '#/components/schemas/ResidualPattern'}
+        labeled_simulated: {type: boolean, enum: [true], description: "always true — UI must render simulated distinction"}
+        created_at: {type: string, format: date-time}
+
+    ProvenanceLedger:
+      type: object
+      required: [input_hashes, engine_version, discrepancy_version, config_hash, schema_versions, timestamp_utc]
+      properties:
+        input_hashes: {type: object, additionalProperties: {type: string}}
+        engine_version: {type: string}
+        discrepancy_version: {type: string}
+        config_hash: {type: string}
+        schema_versions: {type: object, additionalProperties: {type: string}}
+        timestamp_utc: {type: string, format: date-time}
+
+  securitySchemes:
+    ssoCookie:
+      type: apiKey
+      in: cookie
+      name: session
+
+security:
+  - ssoCookie: []

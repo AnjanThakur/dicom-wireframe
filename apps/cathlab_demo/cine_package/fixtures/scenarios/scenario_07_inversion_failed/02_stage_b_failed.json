@@ -1,0 +1,22 @@
+{
+  "job_id": "job-b-007",
+  "case_id": "case-0001",
+  "type": "stage_b",
+  "status": "Failed",
+  "analysis_version": 1,
+  "created_at": "2026-12-08T10:00:00Z",
+  "reasons": [
+    {
+      "code": "FUSION.INVERSION_FAILED",
+      "severity": "error",
+      "origin": "fusion",
+      "user_message": "Physiology estimation could not be completed for this vessel.",
+      "remediation": "Results are unavailable for this analysis."
+    }
+  ],
+  "queue_position": null,
+  "stage": null,
+  "elapsed_seconds": null,
+  "outcome": null,
+  "virtual_stent_params": null
+}

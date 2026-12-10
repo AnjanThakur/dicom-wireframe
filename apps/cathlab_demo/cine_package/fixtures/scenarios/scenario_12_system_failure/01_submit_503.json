@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "SYSTEM.WORKSTATION_UNAVAILABLE",
+    "message": "The analysis compute resource is currently unavailable. This is a system issue, not a problem with your data.",
+    "details": {}
+  }
+}

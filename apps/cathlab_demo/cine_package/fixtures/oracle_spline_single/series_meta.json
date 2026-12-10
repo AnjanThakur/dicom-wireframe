@@ -1,0 +1,13 @@
+{
+  "series_id": "ser-0001",
+  "case_id": "case-0001",
+  "n_frames": 87,
+  "fps": 19.770115,
+  "pixel_spacing_mm": [
+    0.2916666666666667,
+    0.2916666666666667
+  ],
+  "uploaded_at": "2026-12-09T10:00:00Z",
+  "precheck_status": "passed",
+  "quality_metrics_display": "87 frames, 19.8 fps, 0.292 mm/px \u2014 synthetic oracle spline_single"
+}

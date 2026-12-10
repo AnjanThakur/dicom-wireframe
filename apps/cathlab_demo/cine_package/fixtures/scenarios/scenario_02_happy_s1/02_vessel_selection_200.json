@@ -1,0 +1,58 @@
+{
+  "accepted": true,
+  "vessel_seeds": [
+    {
+      "seed_id": "vessel-seed-1",
+      "x_px": 28,
+      "y_px": 8
+    },
+    {
+      "seed_id": "vessel-seed-2",
+      "x_px": 29,
+      "y_px": 16
+    },
+    {
+      "seed_id": "vessel-seed-3",
+      "x_px": 30,
+      "y_px": 24
+    },
+    {
+      "seed_id": "vessel-seed-4",
+      "x_px": 31,
+      "y_px": 32
+    },
+    {
+      "seed_id": "vessel-seed-5",
+      "x_px": 32,
+      "y_px": 40
+    },
+    {
+      "seed_id": "vessel-seed-6",
+      "x_px": 33,
+      "y_px": 48
+    }
+  ],
+  "branch_seeds": [
+    {
+      "branch_seed_id": "branch-seed-1",
+      "branch_group_id": "branch-group-1",
+      "role": "parent_immediately_downstream_of_branch",
+      "x_px": 33,
+      "y_px": 29
+    },
+    {
+      "branch_seed_id": "branch-seed-2",
+      "branch_group_id": "branch-group-1",
+      "role": "daughter_ostium",
+      "x_px": 35,
+      "y_px": 27
+    }
+  ],
+  "selection_hash": "mock-selection-hash",
+  "frame_index": 24,
+  "analysis_version": 1,
+  "validation": {
+    "valid": true,
+    "reasons": []
+  }
+}

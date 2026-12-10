@@ -1,0 +1,23 @@
+{
+  "interval": {
+    "proximal_arc_mm": 31.325929000000002,
+    "distal_arc_mm": 35.325929,
+    "clears_focal": false
+  },
+  "residual": {
+    "category": "in_stent_focal",
+    "confidence": 0.8638
+  },
+  "envelope": {
+    "modifiable_edge": false,
+    "lever": null
+  },
+  "notices": [
+    {
+      "code": "EVAL.INTERVAL_DOES_NOT_CLEAR",
+      "severity": "info",
+      "origin": "evaluation",
+      "user_message": "The current interval does not cover the full focal region."
+    }
+  ]
+}

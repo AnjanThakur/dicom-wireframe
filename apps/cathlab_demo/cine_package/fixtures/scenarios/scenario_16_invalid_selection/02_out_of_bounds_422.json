@@ -1,0 +1,12 @@
+{
+  "error": {
+    "code": "VALIDATION.SEED_OUT_OF_BOUNDS",
+    "message": "One or more selected points are outside the image area.",
+    "details": {
+      "frame_size": [
+        64,
+        64
+      ]
+    }
+  }
+}
