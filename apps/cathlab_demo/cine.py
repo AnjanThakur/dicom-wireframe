@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
 PACKAGE = ROOT / "cine_package"
 REVIEW_FILES = {
-    "cine.js": "text/javascript", "cine.css": "text/css", "styles.css": "text/css",
+    "session.mjs": "text/javascript", "api-client.mjs": "text/javascript",
+    "job-poller.mjs": "text/javascript", "cine.js": "text/javascript", "cine.css": "text/css", "styles.css": "text/css",
 }
 
 

@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+test-results/
+playwright-report/
+.env
+tmp/

@@ -1,7 +1,8 @@
+import { createSession, StaleOperation } from './session.mjs';
+import { createApiClient, json } from './api-client.mjs';
+import { createJobPoller, terminal } from './job-poller.mjs';
 const $ = id => document.getElementById(id);
-const terminal = new Set(["Complete", "Failed", "Cancelled"]);
 const titles = { precheck: "Image check", stage_a: "Preparing the vessel", stage_b: "Analysis", stage_v: "Simulation" };
-const pollDelay = { precheck: 1000, stage_a: 2000, stage_b: 3000, stage_v: 1000 };
 const api = "/api/v1";
 const viewer = $("viewer");
 const ink = viewer.getContext("2d");
@@ -19,51 +20,99 @@ let evaluationSequence = 0;
 let chartRendering = false;
 let chartDirty = false;
 let redirectingToSignIn = false;
-const polling = new Map();
+const session = createSession(state);
+let refreshSequence = 0;
+let jobRevision = 0;
+const submittedParams = new Map();
+let listSequence = 0;
+let actionToken = null;
+let pollingInterrupted = false;
+let disposed = false;
+let healthSequence = 0;
+const poller = createJobPoller({ request: (...args) => request(...args),
+  owns: context => session.owns(context) && !state.case?.archived,
+  onConnection: interrupted => { pollingInterrupted = interrupted; if (!disposed) render(); },
+  onError: error => failure(error),
+  onJob: fresh => {
+    jobRevision += 1;
+    state.jobs = [fresh, ...state.jobs.filter(item => item.job_id !== fresh.job_id)]
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    renderJobs();
+  },
+  onTerminal: async (fresh, context) => {
+    const known = new Set(state.simulations.map(item => item.virtual_stent_id));
+    const reconciled = await refresh(state.epoch);
+    if (!session.owns(context)) return;
+    if (!reconciled) throw new Error("Job state reconciliation interrupted.");
+    if (state.followAnalysisJob?.jobId === fresh.job_id) {
+      const follow = state.followAnalysisJob;
+      // Consume once BEFORE any POST. A timeout must never replay Stage B.
+      state.followAnalysisJob = null;
+      if (session.owns(follow.context) && session.associated(fresh)
+        && fresh.status === 'Complete' && fresh.outcome?.status === 'success'
+        && state.extraction?.series_id === context.seriesId && !state.case.archived) {
+        try { await startJob(`/cases/${encodeURIComponent(context.caseId)}/jobs`,
+          { type: 'stage_b', series_id: context.seriesId }); }
+        catch (error) { if (session.owns(context)) failure(error); }
+      }
+    }
+    if (!session.owns(context)) return;
+    if (fresh.type === 'stage_v' && fresh.status === 'Complete' && session.associated(fresh)) {
+      state.simulatedId = state.simulations.find(item => !known.has(item.virtual_stent_id))?.virtual_stent_id || state.simulatedId;
+    }
+    render();
+    await caseList();
+  },
+});
+function invalidateOperations() {
+  poller.stop();
+  session.invalidate();
+  refreshSequence += 1;
+  clearTimeout(landingTimer);
+  evaluationSequence += 1;
+  state.followAnalysisJob = null;
+  actionToken = null;
+  state.busy = false;
+}
+function jobBound(job) {
+  return job.case_id === state.case?.case_id && job.analysis_version === state.case?.analysis_version
+    && session.associated(job);
+}
+const chainKnown = () => state.extraction?.series_id === state.series?.series_id;
+const unknownActive = () => state.jobs.some(job => job.case_id === state.case?.case_id
+  && job.analysis_version === state.case?.analysis_version && !terminal.has(job.status) && !jobBound(job));
 
 const casePath = () => `/cases/${encodeURIComponent(state.case.case_id)}`;
 const seriesPath = () => `${casePath()}/series/${encodeURIComponent(state.series.series_id)}`;
 const eligible = () => Boolean(state.results?.curve && state.results.outcome_status !== "indeterminate");
-const currentJobs = () => state.jobs.filter(j => j.analysis_version === state.case?.analysis_version || j.type === "precheck");
+const currentJobs = () => state.jobs.filter(jobBound);
 const latest = type => currentJobs().find(job => job.type === type);
 const active = type => currentJobs().some(job => job.type === type && !terminal.has(job.status));
 const checked = () => ["passed", "passed_with_warnings", "failed"].includes(state.series?.precheck_status);
-const writable = () => !state.case?.archived && !state.busy;
+const writable = () => !disposed && Boolean(state.case) && !state.case.archived && !state.busy;
 const hasTrace = () => Boolean(state.accepted || state.extraction || latest("stage_a")
-  || state.case?.derived_status === "ready_for_analysis");
+);
 const tracing = () => checked() && (!hasTrace() || Boolean(state.editBackup));
 const isHardStop = job => job?.status === "Failed" && job.reasons.some(reason => reason.severity === "hard_stop"
   || reason.code === "PERSIST.STARTUP_HASH_MISMATCH");
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-class RequestError extends Error {
-  constructor(response, body) {
-    super(body.error?.message || `Request failed (${response.status}).`);
-    this.status = response.status;
-    this.payload = body.error;
-  }
-}
-
-async function request(path, options, prefix = api) {
-  const response = await fetch(prefix + path, { ...options, credentials: "same-origin", redirect: "error" });
-  const body = response.status === 204 ? null : await response.json().catch(() => ({}));
-  if (response.status === 401 && state.config.sign_in_url && !redirectingToSignIn) {
-    const login = new URL(state.config.sign_in_url, location.origin);
-    if (["https:", "http:"].includes(login.protocol)) {
-      login.searchParams.set("return_to", location.pathname + location.search);
+const request = createApiClient(session, () => {
+  const signIn = state.config.sign_in_url;
+  invalidateOperations();
+  state.case = null;
+  resetSeries(null);
+  render();
+  session.dispose();
+  submittedParams.clear();
+  disposed = true;
+  clearInterval(healthTimer);
+  if (signIn && !redirectingToSignIn) {
+    const login = new URL(signIn, location.origin);
+    if (['https:', 'http:'].includes(login.protocol)) {
+      login.searchParams.set('return_to', location.pathname + location.search);
       redirectingToSignIn = true;
       location.assign(login);
     }
   }
-  if (!response.ok) throw new RequestError(response, body ?? {});
-  if (response.status !== 204 && !response.headers.get("content-type")?.includes("application/json")) {
-    throw new Error("The Cine Physiology gateway returned an unexpected response.");
-  }
-  return body;
-}
-
-const json = body => ({
-  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
 });
 
 function message(text = "", error = false) {
@@ -98,27 +147,29 @@ function failure(error, container) {
 }
 
 async function act(operation, target) {
-  if (state.busy) return;
-  const epoch = state.epoch;
+  if (state.busy || disposed) return;
+  const context = session.capture();
+  const token = {};
+  actionToken = token;
   state.busy = true;
   message();
   if (target) target.replaceChildren();
   render();
-  try {
-    await operation();
-  } catch (error) {
-    if (epoch === state.epoch) {
+  try { await operation(); }
+  catch (error) {
+    if (session.owns(context) && !(error instanceof StaleOperation)) {
       failure(error, target);
-      if (error.status === 409) await refresh(epoch).catch(() => {});
+      if (error.status === 409) await refresh(state.epoch).catch(() => {});
     }
   } finally {
-    state.busy = false;
-    render();
+    if (actionToken === token) { actionToken = null; state.busy = false; render(); }
   }
 }
 
 async function caseList() {
+  const sequence = ++listSequence;
   const list = await request(`/cases?limit=50&include_archived=${$("include-archived").checked}`);
+  if (sequence !== listSequence) throw new StaleOperation();
   $("cases").replaceChildren(...list.cases.map(item => {
     const button = document.createElement("button");
     button.type = "button";
@@ -130,7 +181,7 @@ async function caseList() {
       caption.textContent = "Archived";
       button.append(caption);
     }
-    button.addEventListener("click", () => act(() => openCase(item.case_id)));
+    button.addEventListener("click", () => openCase(item.case_id).catch(error => { if (!(error instanceof StaleOperation)) failure(error); }));
     return button;
   }));
   return list.cases;
@@ -139,6 +190,7 @@ async function caseList() {
 const formatStatus = status => (status || "").replaceAll("_", " ");
 
 function clearOutputs() {
+  chart.hidden = true;
   clearTimeout(landingTimer);
   evaluationSequence += 1;
   Object.assign(state, { extraction: null, results: null, evaluation: null, interval: null,
@@ -165,8 +217,18 @@ function resetSeries(series) {
 }
 
 async function openCase(id) {
+  if (disposed) return;
+  invalidateOperations();
+  ++state.epoch;
+  state.case = null;
+  state.jobs = [];
+  resetSeries(null);
+  render();
+  const context = session.capture();
   const selected = await request(`/cases/${encodeURIComponent(id)}`);
-  const epoch = ++state.epoch;
+  session.assert(context);
+  if (selected.case_id !== id) throw new Error("Case response ownership mismatch.");
+  const epoch = state.epoch;
   state.case = selected;
   state.jobs = [];
   state.view = "results";
@@ -180,97 +242,90 @@ async function openCase(id) {
 }
 
 async function refresh(epoch, showReference = false) {
-  if (!state.case) return;
+  if (!state.case || disposed || epoch !== state.epoch) return;
+  let context = session.capture();
+  const sequence = ++refreshSequence;
+  const revision = jobRevision;
+  const current = () => session.owns(context) && sequence === refreshSequence && revision === jobRevision;
   const path = casePath();
   const [record, jobs] = await Promise.all([request(path), request(`${path}/jobs`)]);
-  if (epoch !== state.epoch) return;
-  if (state.case.analysis_version !== record.analysis_version) clearOutputs();
+  if (!current() || revision !== jobRevision) return false;
+  if (record.case_id !== context.caseId || record.analysis_version < context.version) return;
+  if (record.analysis_version !== context.version || record.archived !== context.archived) {
+    invalidateOperations();
+    clearOutputs();
+  }
   state.case = record;
-  state.series = record.series.find(series => series.series_id === state.series?.series_id) || null;
-  state.jobs = jobs.jobs;
-  const version = record.analysis_version;
-  const a = latest("stage_a");
-  const b = latest("stage_b");
-  if (a?.status === "Complete" && a.outcome?.status === "success" && state.series && !state.extraction) {
+  state.series = record.series.find(series => series.series_id === context.seriesId) || null;
+  state.jobs = jobs.jobs.filter(job => job.case_id === record.case_id);
+  // Version/archive transition deliberately starts a new operation generation.
+  if (!session.owns(context)) return refresh(state.epoch, showReference);
+  const version = context.version;
+  const a = state.jobs.find(job => job.analysis_version === version && job.type === 'stage_a');
+  const newestB = state.jobs.find(job => job.analysis_version === version && job.type === 'stage_b');
+  const b = newestB && jobBound(newestB) ? newestB : null;
+  if (state.results && !b) {
+    invalidateOperations();
+    clearOutputs();
+    return refresh(state.epoch, showReference);
+  }
+  if (a?.status === 'Complete' && a.outcome?.status === 'success' && state.series && !state.extraction) {
     const data = await request(`${path}/extraction?version=${version}`);
-    if (epoch !== state.epoch || state.case.analysis_version !== version) return;
-    if (data.analysis_version === version && data.series_id === state.series?.series_id) {
+    if (!current()) return false;
+    if (data.analysis_version === version && data.series_id === context.seriesId) {
       state.extraction = data;
       if (showReference) setFrame(data.reference_frame_index);
     }
   }
-  if (b?.status === "Complete" && b.outcome?.has_curve && state.extraction && !state.results) {
+  // Public jobs have no acquisition ID. Only a locally submitted Stage B is bound.
+  if (b?.status === 'Complete' && b.outcome?.has_curve && chainKnown() && !state.results) {
     const data = await request(`${path}/results?version=${version}`);
-    if (epoch !== state.epoch || state.case.analysis_version !== version) return;
+    if (!current()) return false;
     if (data.analysis_version === version) {
       state.results = data;
       state.interval = { ...data.landing_interval };
-      state.view = "results";
+      state.view = 'results';
     }
   }
-  if (eligible() && (state.simulations.length || currentJobs().some(job => job.type === "stage_v" && job.status === "Complete"))) {
+  if (eligible() && (state.simulations.length || currentJobs().some(job => job.type === 'stage_v' && job.status === 'Complete'))) {
     const collection = await request(`${path}/virtual-stents`);
-    if (epoch !== state.epoch || state.case.analysis_version !== version) return;
+    if (!current()) return false;
     const records = collection.virtual_stents.filter(item => item.analysis_version === version);
     const baselineAxis = state.results.curve.arc_length_mm;
     state.simulations = records.filter(item => item.labeled_simulated === true
       && item.simulated_curve?.arc_length_mm?.length === baselineAxis.length
       && item.simulated_curve.arc_length_mm.every((value, index) => value === baselineAxis[index])
       && item.simulated_curve.delta_p?.length === baselineAxis.length);
-    if (records.length !== state.simulations.length) {
-      message("A simulation response could not be displayed. Check its label and distance axis.", true);
-    }
+    if (records.length !== state.simulations.length) message('A simulation response could not be displayed. Check its label and distance axis.', true);
   }
-  for (const job of currentJobs()) if (!terminal.has(job.status)) watch(job);
+  for (const job of state.jobs) {
+    if (job.analysis_version === version && !terminal.has(job.status) && !record.archived) watch(job);
+  }
   render();
   loadFrame();
+  return true;
 }
 
-function watch(job) {
-  const epoch = state.epoch;
-  const key = `${epoch}/${job.job_id}`;
-  if (polling.has(key)) return;
-  polling.set(key, true);
-  (async () => {
-    try {
-      while (epoch === state.epoch && !state.case?.archived) {
-        await pause(pollDelay[job.type]);
-        if (epoch !== state.epoch || state.case?.archived) return;
-        const fresh = await request(`/jobs/${encodeURIComponent(job.job_id)}`);
-        if (epoch !== state.epoch) return;
-        state.jobs = [fresh, ...state.jobs.filter(item => item.job_id !== fresh.job_id)]
-          .sort((a, b) => b.created_at.localeCompare(a.created_at));
-        renderJobs();
-        if (terminal.has(fresh.status)) {
-          const known = new Set(state.simulations.map(item => item.virtual_stent_id));
-          await refresh(epoch);
-          if (epoch !== state.epoch) return;
-          if (state.followAnalysisJob === fresh.job_id) {
-            state.followAnalysisJob = null;
-            if (fresh.status === "Complete" && fresh.outcome?.status === "success" && state.extraction && !state.case.archived) {
-              await startJob(`${casePath()}/jobs`, { type: "stage_b", series_id: state.series.series_id });
-            }
-            render();
-          }
-          if (fresh.type === "stage_v" && fresh.status === "Complete") {
-            state.simulatedId = state.simulations.find(item => !known.has(item.virtual_stent_id))?.virtual_stent_id
-              || state.simulatedId;
-            render();
-          }
-          await caseList();
-          return;
-        }
-      }
-    } catch (error) {
-      if (epoch === state.epoch) failure(error);
-    } finally {
-      polling.delete(key);
-    }
-  })();
-}
+function watch(job) { poller.watch(job, session.capture()); }
 
 async function startJob(path, body) {
+  const context = session.capture();
+  if (!context.caseId || !context.seriesId || context.archived || unknownActive()) return null;
+  const type = body.type || (path.endsWith('/precheck') ? 'precheck' : 'stage_v');
+  if (type !== 'stage_v' && active(type)) return latest(type);
+  const duplicate = currentJobs().find(job => job.type === 'stage_v' && !terminal.has(job.status)
+    && JSON.stringify(submittedParams.get(job.job_id)) === JSON.stringify(body));
+  if (type === 'stage_v' && duplicate) return duplicate;
+  if (type === 'stage_b' && !chainKnown()) return null;
+  if (type === 'stage_v' && (!eligible() || state.case.series.length !== 1)) return null;
   const job = await request(path, json(body));
+  session.assert(context);
+  if (job.case_id !== context.caseId || job.analysis_version !== context.version || job.type !== type) {
+    throw new Error('Job submission ownership mismatch. Refresh the case before continuing.');
+  }
+  session.bind(job, context);
+  submittedParams.set(job.job_id, structuredClone(body));
+  jobRevision += 1;
   state.jobs = [job, ...state.jobs.filter(item => item.job_id !== job.job_id)];
   watch(job);
   return job;
@@ -288,11 +343,13 @@ function frameImage(index) {
 }
 
 async function loadFrame() {
+  if (disposed) return;
   if (!state.series) return drawFrame();
+  const context = session.capture();
   const { frame, epoch, images, series } = state;
   try {
     const image = await frameImage(frame);
-    if (epoch !== state.epoch || frame !== state.frame || images !== state.images) return;
+    if (!session.owns(context) || epoch !== state.epoch || frame !== state.frame || images !== state.images) return;
     viewer.width = image.naturalWidth;
     viewer.height = image.naturalHeight;
     $("frame-message").hidden = true;
@@ -303,7 +360,7 @@ async function loadFrame() {
     }
     for (const index of images.keys()) if (Math.abs(index - frame) > 4) images.delete(index);
   } catch {
-    if (epoch !== state.epoch || frame !== state.frame || images !== state.images) return;
+    if (!session.owns(context) || epoch !== state.epoch || frame !== state.frame || images !== state.images) return;
     drawFrame();
     state.shownFrame = null;
     $("frame-message").textContent = "Frame unavailable. Select another frame.";
@@ -312,6 +369,7 @@ async function loadFrame() {
 }
 
 function setFrame(index) {
+  if (disposed) return;
   if (!state.series) return;
   state.frame = Math.min(state.series.n_frames - 1, Math.max(0, index));
   state.hoveredArc = null;
@@ -381,8 +439,10 @@ function renderFrameControls() {
 }
 
 function renderJobs() {
-  const visible = currentJobs().filter(job => !terminal.has(job.status)
-    || (job.status === "Failed" || job.status === "Cancelled") && job === latest(job.type) && job.type !== "precheck");
+  const scopedJobs = state.jobs.filter(job => job.case_id === state.case?.case_id
+    && job.analysis_version === state.case?.analysis_version);
+  const visible = scopedJobs.filter(job => !terminal.has(job.status)
+    || (job.status === "Failed" || job.status === "Cancelled") && job === scopedJobs.find(item => item.type === job.type) && job.type !== "precheck");
   $("jobs").replaceChildren(...visible.map(jobRow));
   const precheck = latest("precheck");
   notices($("precheck-notices"), [...(precheck?.reasons || []), ...(state.case?.active_notices || [])]);
@@ -398,7 +458,7 @@ function jobRow(job) {
   const row = document.createElement("div");
   row.className = "job";
   const caption = document.createElement("span");
-  caption.textContent = `${titles[job.type]} · ${jobStatus(job)}`;
+  caption.textContent = `${jobBound(job) ? titles[job.type] : "Case job (acquisition unverified)"} · ${jobStatus(job)}`;
   row.append(caption);
   if (!terminal.has(job.status)) {
     const button = document.createElement("button");
@@ -408,10 +468,11 @@ function jobRow(job) {
     button.setAttribute("aria-label", `Cancel ${titles[job.type].toLowerCase()}`);
     button.disabled = state.case.archived;
     button.addEventListener("click", () => act(async () => {
+      const context = session.capture();
       try {
         await request(`/jobs/${encodeURIComponent(job.job_id)}/cancel`, json({}));
       } finally {
-        watch(job);
+        if (session.owns(context) && !state.case.archived) watch(job);
       }
     }));
     row.append(button);
@@ -424,8 +485,8 @@ function jobRow(job) {
 }
 
 function render() {
-  $("system-message").hidden = state.compute;
-  $("system-message").textContent = "Analysis service temporarily unavailable.";
+  $("system-message").hidden = state.compute && !pollingInterrupted;
+  $("system-message").textContent = pollingInterrupted ? "Connection interrupted. Checking job status again automatically." : "Analysis service temporarily unavailable.";
   $("case-workspace").hidden = !state.case;
   if (!state.case) return;
   const { case: record, series, marks, accepted, extraction, results } = state;
@@ -437,7 +498,7 @@ function render() {
   $("archive").disabled = !writable();
   $("series").replaceChildren(...record.series.map(s => new Option(s.series_id, s.series_id)));
   $("series").value = series?.series_id || "";
-  $("series").disabled = !record.series.length || state.busy;
+  $("series").disabled = !record.series.length;
   $("series-picker").hidden = record.series.length < 2;
   $("upload").disabled = !writable();
   $("delete-series").hidden = !series || Boolean(state.jobs.length) || record.archived;
@@ -445,7 +506,7 @@ function render() {
   $("image-details").hidden = !series;
   $("series-meta").textContent = series?.quality_metrics_display || (state.config.synthetic_mock
     ? "Upload a test file to load the synthetic cine." : "Upload a DICOM series to review the cine.");
-  $("precheck").disabled = !series || !writable() || active("precheck") || !state.compute;
+  $("precheck").disabled = unknownActive() || !series || !writable() || active("precheck") || !state.compute;
   const marking = tracing() && writable();
   const vesselPoints = marks.filter(mark => !mark.role).length;
   $("trace-panel").hidden = !series || !tracing() || record.archived;
@@ -460,21 +521,22 @@ function render() {
   $("confirm-seeds").disabled = !marking || accepted || vesselPoints < 6 || state.seedFrame !== state.frame;
   const a = latest("stage_a");
   const b = latest("stage_b");
-  const running = active("precheck") || active("stage_a") || active("stage_b") || Boolean(state.followAnalysisJob);
-  const selectionReady = accepted || record.derived_status === "ready_for_analysis";
+  const running = unknownActive() || active("precheck") || active("stage_a") || active("stage_b") || Boolean(state.followAnalysisJob);
+  const selectionReady = accepted;
   $("precheck").hidden = !series || checked() || running || record.archived;
   $("run-extraction").hidden = !series || !selectionReady || tracing() || Boolean(extraction)
     || running || isHardStop(a) || record.archived;
   $("run-analysis").hidden = !extraction || Boolean(results) || tracing() || running
     || b?.status === "Complete" || record.archived;
-  $("run-extraction").disabled = !writable() || !state.compute || !series || !selectionReady
+  $("run-extraction").disabled = unknownActive() || !writable() || !state.compute || !series || !selectionReady
     || Boolean(extraction) || active("stage_a") || active("stage_b") || isHardStop(a);
-  $("run-analysis").disabled = !writable() || !state.compute || !extraction || active("stage_b")
+  $("run-analysis").disabled = unknownActive() || !chainKnown() || !writable() || !state.compute || !extraction || active("stage_b")
     || b?.status === "Complete" || isHardStop(a);
   $("result-label").hidden = results?.outcome_status !== "partial";
   $("result-label").textContent = "Partial result";
   $("result-action").hidden = (eligible() && !tracing()) || running;
-  $("plot-empty").textContent = !series ? "Upload an angiogram to see results."
+  $("plot-empty").textContent = unknownActive() ? "An existing job has no verified acquisition association. Waiting for its final status."
+    : !series ? "Upload an angiogram to see results."
     : !checked() ? "Check the image before tracing."
     : tracing() ? "Mark and confirm the vessel on the angiogram."
     : isHardStop(a) ? "Edit the trace or choose another image."
@@ -535,7 +597,8 @@ function renderLanding() {
   $("proximal-value").textContent = `${prox.toFixed(2)} mm`;
   $("distal-value").textContent = `${dist.toFixed(2)} mm`;
   $("interval-caption").textContent = `${(dist - prox).toFixed(2)} mm span`;
-  $("simulate").disabled = !writable() || !state.compute || !$("stent-diameter").validity.valid
+  $("simulate").title = state.case.series.length !== 1 ? "Simulation records have no verified acquisition association for a case with multiple acquisitions." : "";
+  $("simulate").disabled = state.case.series.length !== 1 || !writable() || !state.compute || !$("stent-diameter").validity.valid
     || !(Number($("stent-diameter").value) > .5);
   $("simulation-field").hidden = !state.simulations.length;
   $("simulations").replaceChildren(new Option("Baseline only", ""), ...state.simulations.map(item =>
@@ -553,6 +616,7 @@ function schedulePlot() {
 let plotEvents = false;
 async function renderPlot() {
   chartDirty = false;
+  const context = session.capture();
   try {
     const { view, extraction, results, interval } = state;
     const isResults = view === "results";
@@ -623,6 +687,7 @@ async function renderPlot() {
         ...(isResults ? { range: [0, 1.03] } : {}) },
       shapes, hovermode: "closest",
     }, { displayModeBar: false, responsive: true, displaylogo: false });
+    if (!session.owns(context)) { chart.hidden = true; schedulePlot(); return; }
     if (!plotEvents) {
       chart.on("plotly_hover", event => {
         if (state.view === "transit") return;
@@ -664,6 +729,7 @@ function updateInterval() {
 function evaluateLanding() {
   if (!eligible() || !writable()) return;
   clearTimeout(landingTimer);
+  const context = session.capture();
   const epoch = state.epoch;
   const sequence = ++evaluationSequence;
   const path = `${casePath()}/landing-zone`;
@@ -671,12 +737,12 @@ function evaluateLanding() {
   landingTimer = setTimeout(async () => {
     try {
       const evaluated = await request(path, json(interval));
-      if (epoch !== state.epoch || sequence !== evaluationSequence) return;
+      if (!session.owns(context) || epoch !== state.epoch || sequence !== evaluationSequence) return;
       state.evaluation = evaluated;
       notices($("landing-notices"), evaluated.notices);
       renderResults();
     } catch (error) {
-      if (epoch === state.epoch && sequence === evaluationSequence) failure(error, $("landing-notices"));
+      if (session.owns(context) && epoch === state.epoch && sequence === evaluationSequence) failure(error, $("landing-notices"));
     }
   }, 300);
 }
@@ -724,6 +790,7 @@ $("upload").addEventListener("change", event => {
     const form = new FormData();
     form.append("file", file);
     const series = await request(`${casePath()}/series`, { method: "POST", body: form });
+    invalidateOperations();
     state.epoch += 1;
     resetSeries(series);
     await refresh(state.epoch);
@@ -732,6 +799,7 @@ $("upload").addEventListener("change", event => {
 });
 $("series").addEventListener("change", event => {
   const series = state.case.series.find(item => item.series_id === event.target.value);
+  invalidateOperations();
   const epoch = ++state.epoch;
   resetSeries(series);
   act(() => refresh(epoch, true));
@@ -739,6 +807,7 @@ $("series").addEventListener("change", event => {
 $("delete-series").addEventListener("click", () => act(async () => {
   await request(seriesPath(), { method: "DELETE" });
   const current = state.case.series.find(s => s !== state.series);
+  invalidateOperations();
   resetSeries(current);
   await refresh(++state.epoch);
   await caseList();
@@ -755,6 +824,7 @@ $("branch-options").addEventListener("toggle", event => {
   $("branch-group-field").hidden = true;
 });
 $("edit-selection").addEventListener("click", () => {
+  invalidateOperations();
   state.editBackup = { marks: state.marks, seedFrame: state.seedFrame, accepted: state.accepted };
   state.marks = [];
   state.seedFrame = null;
@@ -767,6 +837,7 @@ $("cancel-selection").addEventListener("click", () => {
   $("selection-notices").replaceChildren();
   render();
   loadFrame();
+  refresh(state.epoch).catch(error => { if (!(error instanceof StaleOperation)) failure(error); });
 });
 for (const id of ["undo", "reset-points"]) {
   $(id).addEventListener("click", () => {
@@ -788,12 +859,14 @@ $("confirm-seeds").addEventListener("click", () => act(async () => {
   state.marks = [...selection.vessel_seeds, ...selection.branch_seeds];
   state.accepted = selection.accepted === true;
   if (state.accepted) state.editBackup = null;
+  invalidateOperations();
   await refresh(++state.epoch);
   await caseList();
 }, $("selection-notices")));
 $("run-extraction").addEventListener("click", () => act(async () => {
+  const context = session.capture();
   const job = await startJob(`${casePath()}/jobs`, { type: "stage_a", series_id: state.series.series_id });
-  state.followAnalysisJob = job.job_id;
+  if (job && session.owns(context)) state.followAnalysisJob = { jobId: job.job_id, context };
 }));
 $("run-analysis").addEventListener("click", () => act(() =>
   startJob(`${casePath()}/jobs`, { type: "stage_b", series_id: state.series.series_id })));
@@ -839,8 +912,10 @@ $("provenance").addEventListener("click", () => act(async () => {
     ledger.hidden = true;
     return;
   }
+  const context = session.capture();
   const record = await request(`${casePath()}/provenance`);
-  const fields = [["Analysis version", state.case.analysis_version], ["Engine", record.engine_version],
+  session.assert(context);
+  const fields = [["Analysis version", context.version], ["Engine", record.engine_version],
     ["Discrepancy model", record.discrepancy_version], ["Configuration hash", record.config_hash],
     ["Recorded", record.timestamp_utc], ...Object.entries(record.input_hashes || {})];
   ledger.replaceChildren();
@@ -855,12 +930,14 @@ $("provenance").addEventListener("click", () => act(async () => {
   ledger.hidden = false;
 }));
 $("report").addEventListener("click", () => act(async () => {
+  const context = session.capture();
   const record = await request(`${casePath()}/report`);
+  session.assert(context);
   if (record.analysis_version !== state.case.analysis_version) throw new Error("The report belongs to another analysis version.");
   const url = URL.createObjectURL(new Blob([JSON.stringify(record, null, 2)], { type: "application/json" }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${state.case.case_id}-analysis-v${record.analysis_version}.json`;
+  link.download = `${context.caseId}-analysis-v${record.analysis_version}.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }));
@@ -874,10 +951,15 @@ $("scenario-form").addEventListener("submit", event => {
 });
 
 async function checkHealth() {
+  if (disposed) return;
+  const context = session.capture();
+  const sequence = ++healthSequence;
   try {
     const health = await request("/health");
+    if (!session.owns(context) || sequence !== healthSequence) return;
     state.compute = health.status === "ok" && health.compute_available !== false;
   } catch {
+    if (!session.owns(context) || sequence !== healthSequence) return;
     state.compute = false;
   }
   render();
@@ -902,8 +984,17 @@ async function initialize() {
     if (initial) await openCase(initial.case_id);
     else $("case-menu").open = true;
   } catch (error) {
-    failure(error);
+    if (!(error instanceof StaleOperation) && !disposed) failure(error);
   }
 }
 initialize();
-setInterval(checkHealth, 12000);
+const healthTimer = setInterval(checkHealth, 12000);
+window.addEventListener('pagehide', () => {
+  disposed = true;
+  invalidateOperations();
+  session.dispose();
+  submittedParams.clear();
+  clearInterval(healthTimer);
+}, { once: true });
+
+window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });

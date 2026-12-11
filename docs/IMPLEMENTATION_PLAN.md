@@ -1,0 +1,75 @@
+# Implementation plan
+
+Baseline: 2026-12-10, commit `60a5aa322bc1af243514706a3e760b5e785d7ace`. Phase 0 is complete and Batch 1A has explicit user approval. Batch 1A is implemented; Batch 1B and later work are not started. Original ZIP comparison and six-page visual wireframe review are complete; no mandatory acceptance changes were found.
+
+## Proposed first development phase: mandatory compliance
+
+Each batch preserves current functionality, updates matrix IDs/evidence and adds executable browser checks. Do not report a whole use case as complete until every criterion and important failure path passes. Tests named below are planned, not existing.
+
+| Batch | Deliverables and dependencies | Acceptance evidence required |
+|---|---|---|
+| 1A: state ownership and polling | Extract minimal API/session/poller seams. Capture case/version/series selection generation before asynchronous work; gate result application, report/provenance and auto Stage B by the original operation context. Resolve CI-08 job-series ambiguity with owner; meanwhile keep uncertain acquisition-bound actions disabled with neutral chrome rather than invent associations. Retain verified extraction `series_id` guards. Retry transient polling faults with bounded backoff and visible infrastructure state; do not retry submissions blindly. | Cross-case/series switching during requests, re-selection, stale results/simulations, archive, cancel/complete race, disconnect/reconnect. Pure mapping/state tests plus response-replay browser tests. No old response may change current views. |
+| 1B: status and recovery | Derived status verbatim in case list/detail; queued/running stage/elapsed and terminal precheck status; advisory wording; zero-based visible frames. Implement endpoint-aware 401/403/404/409/413/422/503 handling with upload/selection/simulation/interval contexts. Distinguish missing frame from missing case. | UC01/02/10, frame 0/16/86, HTTP intercepts, SSO return URL, missing login config, failed precheck proceeds, 403 clears inaccessible case, missing case returns list, missing frame retains case. |
+| 1C: extraction/results | Render geometry landmarks from supplied indexes/arc fractions; TIC kind/fraction/quality and distinct degraded/missing state; permitted timings. Show initial interval on first result. Preserve CI and value suppression. Render complete-indeterminate reasons and neutral state with new-analysis action. Review API-owned interpretation copy and partial/null fields. | UC04/05/08/09 and cross-cutting X rows; scenarios 01–09/15. Inspect tooltip/axis/DOM for prohibited values, geometry only on reference, and no retry on hard stop. |
+| 1D: provenance/export and simulation integrity | Provenance in normal product mode, scoped to current version, selected safe fields including schema versions. Export backend artifact unchanged after ownership/version checks. Reject mislabeled/mismatched simulation payloads visibly. Preserve release debounce and baseline independence. | UC06/07/11; screenshots and interaction assertions for persistent Simulated label, invalid flags/axis, opaque hashes, version invalidation, export JSON/version, inline notices, release timing and multiple parameter records. |
+| 1E: compliance review | Run all regressions and complete criterion/scenario replay. Capture unresolved contract conflicts separately. Only repair mock behavior in an explicitly authorized batch; never patch frozen specifications to satisfy tests. | All 70 criterion rows have direct evidence or a documented unresolved dependency. No false green from unit-only/source-only evidence. |
+
+CI identifiers are in `CONTRACT_ISSUES.md`. Batch 1A was subsequently approved and implemented; its verification and CI-08 limits are recorded in Progress. A mock/staging service implementing indeterminate and full upload/auth failures is not supplied, so deterministic response interception must cover those paths without adding product test controls.
+
+## Subsequent phases
+
+| Phase | Dependency | Deliverables | Exit checks |
+|---|---|---|---|
+| 0 Audit/documentation | Repository | Six requested files, baseline execution, criterion matrix, issue inventory, architecture decision | Completed including original-resource comparison; runtime acceptance remains as recorded |
+| 1 Contract compliance | Approval, verified original/bundled normative files, owner decisions for material conflicts | Batches 1A–1E above | All mandatory criteria tested; unresolved external constraints exposed |
+| 2 Cine viewer | Stable response ownership and frame identity | FPS-driven play/pause, previous/next/scrub, zoom/pan, display brightness/contrast, reset, expanded/fullscreen, accessible controls | Playback based on metadata; slow/missing frames handled; source pixels/compute inputs unchanged; correct inverse coordinates at DPR 1/2, resized/letterboxed/zoomed/panned |
+| 3 Vessel interaction | Shared transform and stable draft/accepted state | Individual parent/branch seed drag/delete, ordered numbering, clear, undo/redo, branch groups; preserve accepted state until server accepts replacement | Six-seed/order/bounds checks, branch roles, cancel edit restores draft backup, delayed rejection remains editable; frame/version isolation |
+| 4 Linked visualization | Geometry and selection module | Shared selected arc; image-to-graph and graph-to-image, persistent markers, supplied diameter readout, safe off-vessel handling | Nearest segment/arc mapping tests with endpoints, ties/gaps; reference mismatch suppresses image marker; no numerical physiology readout |
+| 5 Landing and stent interaction | Linked position/geometry | Graph boundary dragging alongside keyboard controls; vessel-region overlay; synchronous release evaluation; backend-only simulation | >=300 ms after release, no POST per move, latest response wins, inverted/out-of-range input handled, baseline remains interactive during Stage V |
+| 6 Clinical UX | Verified interactions and reviewed original wireframe | Persistent stages, compact header, large image, toolbar, contextual controls, readable responsive layout | Desktop and smaller supported widths, keyboard/focus review, disabled-state explanations, warnings never color-only, screenshot review |
+| 7 Architecture/performance | Prior incremental module seams | Finish splitting large orchestration; frame cache/render scheduling and cleanup; remove unnecessary coupling to prototype imports | Behavior-preserving regressions, frame memory/window behavior, no orphan polling/listeners, module asset smoke tests |
+| 8 Acceptance/handoff evidence | All frontend work | Browser suite for 11 UCs and 17 scenarios plus uncovered failures | Matrix cites actual test names/results, full suite passes, human workflow review; testing begins in Phase 1, not delayed to Phase 8 |
+| 9 Real backend integration | Approved staging URL, gateway, SSO, backend and approved de-identified inputs | Same-origin integration, real DICOM-to-results workflow, real error/session behavior | Backend/identity ownership and version agreement, staging traces and export fidelity; mock data never mistaken for clinical computation |
+| 10 Handoff | Frontend evidence and staging results | Setup/architecture guides, demo workflow, limitations, ownership and unresolved readiness items | Team reviews frontend acceptance; clinical/regulatory/deployment approval remains the responsible team's gate |
+
+## Architecture and component inventory
+
+Retain HTML/CSS/ES modules, Canvas, Plotly, Python serving and the improved mock. Prefer small reviewable extractions over React migration. No build tool is needed solely to split an ES module. If TypeScript or a framework is later proposed, compare team support, incremental cost, deployment changes and measurable maintainability benefits first.
+
+| Module boundary | Existing home | Proposed responsibility |
+|---|---|---|
+| API client/errors | `request`, `RequestError`, `failure`, `act` | Fetch/error envelope, authentication and endpoint-specific recovery; no clinical computation |
+| Case/series session | `state`, `openCase`, `resetSeries`, `clearOutputs`, `refresh` | Context keys, authoritative data, drafts, request generations and version invalidation |
+| Job service/panel | `watch`, `startJob`, `renderJobs`, `jobRow` | Poll lifecycle, transient recovery, cleanup, stage/elapsed and cancellation |
+| Viewer/cache | `frameImage`, `loadFrame`, `setFrame`, `drawFrame` | Source frame identity, bounded lazy cache, playback and display transform |
+| Coordinates/annotations | Canvas click handler, seed controls | Forward/inverse transforms, draft history, typed seed rendering and editing |
+| Scientific charts | `renderPlot`, `schedulePlot` | Diameter/TIC/physiology adapters, CI, safe hover, landmarks and shared selection |
+| Landing/simulation | `updateInterval`, `evaluateLanding`, `renderLanding` | Preview, release debounce, request ordering, parameters and distinct simulated records |
+| Notices/audit/export | `notices`, provenance/report listeners | API copy, infrastructure versus clinical display, safe ledger and frozen JSON export |
+
+`cine.py` allowlists JS/CSS assets; any later module addition must update serving plus HTTP checks. The Cine shell currently imports `plotly_bundle` through `__main__.py`, pulling NumPy/Pillow/pydicom into frontend startup; separate that shared asset utility only when refactoring is authorized.
+
+## Test strategy
+
+Retain current Python (13 total) and Node (10 geometric) tests. Add browser tests against the synthetic service with deterministic fixture response replay and request interception for unsupported branches. Test callbacks under delayed/reordered responses instead of only fast happy paths. Keep test-only endpoints/config outside live mode. Add pure coordinate and selected-arc tests for later viewer features. A browser runner dependency/setup is future implementation work; no browser suite was added during this audit.
+
+Use exact criterion IDs from the matrix, plus scenario IDs S01–S17. Include invalid upload types/size, missing frames, seed bounds/order/branch roles, cancel races, network interruption, partial/indeterminate/no_call, hard stops/system failures, release debounce, invalid simulation labels, 401/403/404/409/413/422/503 and export identity. Run appropriate checks after each batch; avoid claiming clinical accuracy from synthetic behavior fixtures.
+
+## Plan changes after original-resource review
+
+1. Preserve the original ZIP in place as the reference baseline; no extraction into or replacement of `cine_package`. Normative contract/use cases/fixture content match, so the 70-criterion compliance scope and Phase 1A-1E order do not change.
+2. Add a response-replay acceptance assertion in Phase 1C that wireframe-style abstention is never inferred from `no_call`, confidence, curve shape or local thresholds. Unsupported certainty tiers and treatment advice stay excluded. CI-25 through CI-28 are owner questions, not blockers for unrelated confirmed frontend fixes.
+3. Phase 2/3: make selected reference frame and pending/accepted seeds explicit, including a reason when the next step is unavailable. Operator-selected reference frame must not be called End diastole without backend evidence. Typed ordered seeds remain the contract selection mechanism, not a new local tracing/segmentation engine.
+4. Phase 5: explicitly verify corresponding proximal/distal ticks/segment highlighting between graph and reference angiogram. Keep accessible interval controls and server-owned clearance; never implement local spike detection or sizing recommendations.
+5. Phase 6: add acquisition thumbnail/context review and stage gating explanations, based on existing API metadata/reasons. Use v1 Case/Precheck/Selection/Extraction/Results/Simulation/Audit workflow, not unsupported Deployment/Post labels. Page-by-page WF mapping supplies design rationale without requiring a dark theme or exact three-column reproduction.
+6. Actual pre/post acquisition comparison, deployment review, cardiac phase identification, multi-run disagreement/abstention, additional acquisition gates, certainty tiers and clinical reference-sizing ranges remain future product/backend scope. Phase 9 integrates the approved v1 backend; it does not silently expand to these features. Future work requires separate approved requirements/API support.
+
+Vanilla JavaScript, Canvas, Plotly and incremental module extraction remain the chosen approach. No new dependency, migration or application source change was made for this review. No new runtime tests were necessary for documentation-only reconciliation; previous runtime results remain historical evidence, not rerun results.
+
+## Batch 1A delivery and boundary
+
+Delivered minimal ES module extraction, immutable operation ownership, navigation/selection/version invalidation, request/reconciliation ordering, guarded frames/artifacts/exports, owned automatic Stage B and resilient polling. Browser-testing foundation uses Playwright with real frontend assets and deterministic synthetic interception; helper tests cover context/deduplication/backoff. See Progress for final execution evidence.
+
+Conservative CI-08 controls are part of this batch, not a contract amendment: unknown active jobs block acquisition actions while polling their case-level state; unassociated completed jobs do not activate physiology; extraction requires its actual series ID. Multi-acquisition simulation is disabled pending record lineage support. Do not claim CI-08 resolved or persist associations across reload without a verified contract mechanism.
+
+Batch 1B remains pending: derived case statuses, visible running stages/completed prechecks, zero-based visible frame numbering, full endpoint-specific HTTP recovery and associated acceptance work were not implemented. Provenance remains in the existing synthetic test footer until Batch 1D; this batch tests ownership through that existing access path. Original mock metadata/job IDs are not repaired here. No layout redesign or medical calculations were introduced.

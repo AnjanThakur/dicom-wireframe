@@ -1,0 +1,201 @@
+# Progress and verification
+
+Updated 2026-12-11 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514706a3e760b5e785d7ace`, branch `main`. The audit sections below are historical. Batch 1A now modifies frontend orchestration and module serving; the frozen API, fixtures, original resources and improved mock remain unchanged. All changes are uncommitted.
+
+## Phase tracker
+
+| Phase | State | Evidence / next dependency |
+|---|---|---|
+| 0 Discovery/audit/planning | Complete for available material | Six documents; all 11 UCs mapped individually; code/contract/scenario review; baseline suites and HTTP smoke; limited browser walkthrough |
+| Original package/wireframe comparison | Complete | Original ZIP compared in place; 70 original criteria covered; all six PDF pages visually reviewed |
+| 1 Frozen-contract compliance | Batch 1A implemented; final verification recorded below | Batch 1B onward not started; CI-08 and backend lineage clarifications remain open |
+| 2 Professional viewer | Not started | Stable state ownership and shared transform |
+| 3 Vessel interaction | Not started | Viewer transform/draft history |
+| 4 Linked visualization | Not started | Shared selected arc and tested geometry |
+| 5 Stent interaction | Not started | Linked region/landing lifecycle |
+| 6 UI/UX improvements | Not started | Verified behavior and wireframe availability |
+| 7 Architecture/performance | Not started | Small module seams begin in Phase 1; broader extraction later |
+| 8 Full acceptance/regression | Not started | Browser tests start in Phase 1; complete scenario evidence still pending |
+| 9 Real backend integration | Blocked by missing external service | Staging gateway/API/SSO and approved inputs |
+| 10 Handoff/deployment | Not started | Frontend evidence, real integration and responsible-team validation |
+
+## Mock regression checks
+
+Command used after installing declared dependencies into local `.venv`:
+
+```powershell
+.\.venv\Scripts\python.exe -u -m unittest discover -s apps/cathlab_demo/tests -p 'test_cine_*.py' -v
+```
+
+Result: **13 passed**: 10 `CineMockTests`, 3 `CineLiveTests`; 0 failures. Runtime reported 0.047 seconds outside the restricted environment. Initial system Python lacked FastAPI. Initial sandboxed asyncio runs hung; equivalent execution outside the sandbox passed. This is an environment restriction, not a failing application assertion. FastAPI/Starlette emitted Python 3.14 deprecation warnings for `asyncio.iscoroutinefunction`.
+
+Mock method evidence keys used by the matrix:
+
+| Key | Existing `test_cine_mock.py` method |
+|---|---|
+| M1 | `test_upload_check_select_extract_analyze_and_report` |
+| M2 | `test_s1_fixture_is_used` |
+| M3 | `test_advisory_prechecks` |
+| M4 | `test_terminal_failures` |
+| M5 | `test_neutral_no_call_and_partial_results_survive_export` |
+| M6 | `test_queue_idempotence_and_cancel` |
+| M7 | `test_service_unavailable` |
+| M8 | `test_virtual_records_are_per_request_and_publish_on_completion` |
+| M9 | `test_landing_zone_feedback` |
+| M10 | `test_invalid_selection_and_version_gate` |
+
+These call Python endpoint functions directly, not HTTP routing or browser controls. The 3 live-shell tests check fixture/live configuration separation, API routing-error response and sign-in URL validation. They do not connect to SSO or a medical backend.
+
+## Geometric prototype regression checks
+
+```powershell
+node --test apps/cathlab_demo/tests/profile.test.mjs
+```
+
+Result: **10 passed**, 0 failures. Covers synthetic width/edge recovery, gaps, nearby branches, polarity and multiple/overlapping geometric spans. These tests do not establish Cine frontend acceptance or clinical algorithm accuracy.
+
+## Package validation and HTTP smoke checks
+
+Invoked the existing validator's `validate_static()` directly: returned `[]` (pass). Also invoked its `smoke(errors, 'http://127.0.0.1:8766')` after `validate_static()`: returned no errors. This deliberately avoided `main()`, which writes a validation report into the supplied package. No validator logic was rewritten. PyYAML was not installed; its existing text-fallback branch checked the OpenAPI endpoint, not full schema validity.
+
+The supplied smoke function verifies health, seeded extraction with 19 samples, and PNG frame 16 over HTTP. It does not test upload, full job lifecycle, authentication, simulation or export. Static checks verified 87 canonical frames, arrays/CI/coordinates, 17 scenario directories and forbidden-key checks on oracle JSON. They are not a full schema validator or a clinical validation study.
+
+## Browser review
+
+Used the background in-app browser against the real loopback workspace on port 8766. Observed the seeded case/reference image, Analyze submission, Queued position 1, Running elapsed time, completed baseline/CI, normal-mode hidden provenance, Plan stent controls and initial interval after opening the panel. Screenshot inspection confirmed the two-column light layout and reference centerline.
+
+Observed defects: omitted Running stage; frame 16 displayed as 17 of 87; no interval before opening Plan stent; normal-mode View provenance invisible. No full browser acceptance suite was added or run. No claims of browser-tested no_call, hard-stop, cancellation, upload, simulation, missing-frame or race paths. Screenshot images were inspected in-tool, not saved as repository artifacts. Smaller viewport/accessibility review remains future work.
+
+## Additional diagnostic probes
+
+In a separate Python process, reset synthetic mock state and temporarily patched `TIMELINE` to zero for deterministic endpoint-function probes (no file changes):
+
+- Accepted selection, submitted new Stage A/B, compared result `job_ids` against `current_jobs`: result stayed `job-a-oracle-001`/`job-b-oracle-001`, actual jobs were `job-stage_a-0002`/`job-stage_b-0003` (CI-18).
+- Removed `seed_id` from one main seed and submitted branch role `unsupported`: response still had `accepted: true` (CI-17).
+- Inspected all numbered scenario JSON top-level statuses/outcomes/errors and oracle sample qualities. S16 bounds details use legacy `[64,64]`; all oracle TIC samples are `good` (CI-22).
+
+These probes demonstrate specific simulator discrepancies, not broad contract compliance. Repro recipe: import `apps.cathlab_demo.cine_package.mock_server.main`, `reset_mock_state()`, patch all `TIMELINE` entries to `(0,0)`, submit fixture `vessel_selection_reference.json`, call Stage A/B and compare `results()['job_ids']`; reset, remove ID/add unsupported role and call `vessel_selection`.
+
+## Deliverables and working-tree hygiene
+
+- [Persistent rules](../AGENTS.md)
+- [Consolidated context](PROJECT_CONTEXT.md)
+- [Criterion-level matrix](REQUIREMENTS_MATRIX.md)
+- [Implementation sequence/architecture](IMPLEMENTATION_PLAN.md)
+- [Contract and implementation issues](CONTRACT_ISSUES.md)
+- This progress/evidence record.
+
+No application source edits, contract edits, fixture edits, framework migration, commits or pushes were performed. A local `.venv` was created and dependencies installed from declared requirements; its own ignore file excludes its contents. Root `.gitignore` was absent and not added during documentation-only scope. Generated Python caches from the audit were removed after validating their resolved paths remained inside this workspace. The final working tree contains only AGENTS.md and the five docs Markdown files as untracked changes; the local virtual environment is ignored. The loopback audit server and hung sandbox attempts were stopped. Do not add identifiable medical records.
+
+Final documentation verification: 70 unique acceptance IDs and all 17 scenario IDs present; status counts are 53 implemented in source, 11 partial, 5 missing, 1 unverified. All six requested documents exist and their local Markdown links resolve. `git diff --exit-code -- apps README.md` passed, confirming no tracked application/package changes.
+
+## Next review point
+
+Review proposed Phase 1A in the plan. The audit does not authorize implementation. Original wireframe/handoff are now reviewed and owner questions CI-25 through CI-28 are recorded; confirmed frontend gaps remain actionable after phase approval. Maintain the matrix as implementation and browser evidence accumulate. Full frontend acceptance, real backend integration and clinical deployment readiness remain unestablished.
+
+## Follow-up: original resources and acceptance comparison
+
+Original resources now available: `docs/ui_intern_package.zip` and `docs/wireframe.pdf`. The previous sections record the initial audit's tests and environment; this follow-up did not rerun application suites or start implementation.
+
+### Original package check
+
+Read every ZIP file entry, compared corresponding bundle bytes, then normalized CRLF/LF for differing text files. Compared JSON data content as well. Of 191 file entries: 171 byte-identical, 16 newline-only, 2 substantive changes, 2 absent generated artifacts; no additional bundled files. All 11 original use-case files, OpenAPI, freeze document, behavior guide, narrative and state machine are byte-identical. Reason registry and all fixture content match. Substantive differences are only `mock_server/main.py` and `mock_server/requirements.txt` (adds python-multipart). Full normalized mock diff reviewed; improved backend retained.
+
+Newline-only list:
+- `api/reason_codes.json`
+- `fixtures/oracle_spline_single/extraction_display.json`
+- `fixtures/oracle_spline_single/landing_zone_covers_focal.json`
+- `fixtures/oracle_spline_single/landing_zone_too_short.json`
+- `fixtures/oracle_spline_single/PROVENANCE.json`
+- `fixtures/oracle_spline_single/results_happy_s0.json`
+- `fixtures/oracle_spline_single/series_meta.json`
+- `fixtures/oracle_spline_single/vessel_selection_reference.json`
+- `fixtures/oracle_spline_single/virtual_stent_examples.json`
+- `fixtures/scenarios/scenario_01_happy_s0/01_upload_series_201.json`
+- `fixtures/scenarios/scenario_01_happy_s0/04_vessel_selection_200.json`
+- `fixtures/scenarios/scenario_01_happy_s0/10_results_200.json`
+- `fixtures/scenarios/scenario_01_happy_s0/11_landing_zone_drag_200.json`
+- `fixtures/scenarios/scenario_01_happy_s0/README.md`
+- `mock_server/run_mock.bat`
+- `mock_server/run_mock.sh`
+
+Original generated files absent from bundle: `validation/VALIDATION_REPORT.json` and `validation/__pycache__/validate_package.cpython-312.pyc`. Neither is a normative requirement or runtime feature. No originals were extracted over the bundle and no original code/bytecode was executed.
+
+### Original criterion coverage check
+
+Parsed the original acceptance sections, including both UC09 failure sections, and matched every criterion text to matrix rows. Counts 5/6/7/7/8/5/7/6/8/5/6 = 70; zero unmapped. Matrix also retains five UC03 acceptance-test outputs, cross-cutting rules and 17-scenario mapping. Implementation inventory unchanged: 53 source-implemented, 11 partial, 5 missing, 1 unverified. Matching source requirements is not browser acceptance.
+
+### Wireframe check
+
+Used Poppler `pdftoppm -scale-to 1400 -png` and visually inspected all six pages. `pdftotext -layout` returned only page breaks: PDF is image-based. Page 1 blank; pp2-6 mapped as WF01-WF12. No dedicated Deployment screen exists. Added acquisition gallery/context, reference/acceptance states, linked interval ticks and unsupported clinical workflow distinctions. New issues CI-25-CI-28 and phase amendments are in the updated documents. Retained vanilla JavaScript/incremental modularization.
+
+### Resource integrity and follow-up verification
+
+SHA-256 of original ZIP: `68c2c43dda1644fde55e4aa8fb9ef6d47b15aef4025ea44ebb3fbafeecf43387`.
+SHA-256 of original PDF: `ed6a87d0a4353feba6ed5fd3e1602cb28adb76afcbf312a057cca4932c2b4981`.
+
+All six planning documents updated; original files preserved. Follow-up adds documentation evidence only, with no new runtime/clinical validation claim. Application, improved mock, frozen files and fixture contents remain unchanged. Rendered pages and comparison scratch files are temporary audit artifacts, not product assets.
+
+## Batch 1A implementation delivery (2026-12-11)
+
+Explicitly approved scope: state ownership, minimal modularization, polling reliability and browser-testing foundation only. Batch 1B has not started. Initial audit/follow-up descriptions above retain historical context; this section describes current source.
+
+### Files created and modified
+
+Created:
+
+- `apps/cathlab_demo/web/session.mjs`: frozen operation snapshots and verified local submission associations.
+- `apps/cathlab_demo/web/api-client.mjs`: request/error/timeout boundary, stale checks and in-flight identical mutation deduplication.
+- `apps/cathlab_demo/web/job-poller.mjs`: per-job timers, authoritative terminal handling, transient GET/reconciliation retry and backoff.
+- `apps/cathlab_demo/tests/ownership.test.mjs`: six helper tests.
+- `apps/cathlab_demo/tests/browser/ownership.spec.cjs`: nineteen deterministic browser tests using shipped frontend assets and synthetic transport interception.
+- `package.json`, `package-lock.json`, `playwright.config.cjs`: reproducible browser-testing setup (lock resolves Playwright 1.65.2); no framework/build migration.
+- `.gitignore`: local environment, dependency, cache, test-output and credential exclusions.
+
+Modified `apps/cathlab_demo/web/cine.js` to integrate those modules, guard every asynchronous continuation, invalidate obsolete work before navigation, retain owned automatic chaining, and conservatively handle CI-08. Modified `apps/cathlab_demo/cine.py` only to allowlist the three new JS module assets. Updated AGENTS and all five planning documents. No edits to geometric algorithms, mock backend, frozen contract, fixtures or original handoff/PDF; no commit or push.
+
+### Architecture and bugs addressed
+
+Operations capture case ID, series ID, analysis version, view epoch, selection generation and archive state. Session invalidation aborts pending GETs and stops poll timers; mutation requests may finish server-side but cannot update an obsolete UI. Refresh sequence/job-revision ownership rejects reordered state snapshots. Older action finally blocks cannot unlock newer operations. Frames, chart continuations, extraction, physiology, simulations, landing evaluations, provenance, report downloads and automatic Stage B obey ownership checks. Draft trace edits invalidate asynchronous ownership while accepted server state remains authoritative until replacement acceptance/version refresh.
+
+Poll GET failures use 1/2/4/8/15-second capped backoff; neutral infrastructure feedback clears on recovery. Terminal artifact reconciliation retries reads only. Automatic Stage B intent is consumed before POST so read retry cannot resubmit it. Cancellation relies on a final poll; case/series change, accepted version change, archive, pagehide and session expiry stop obsolete work. BFCache restoration reloads a fresh session. Identical pending mutation requests share a request; active identical simulations are deduplicated without blocking distinct parameter submissions for a single-acquisition case.
+
+### Existing regression checks
+
+Final existing suites executed: **13 Python tests passed** (`test_cine_*.py`) and **10 geometric Node tests passed** (`profile.test.mjs`): all 23 prior tests. Python tests run outside the sandbox because restricted asyncio hung during the baseline audit. Known FastAPI/Starlette Python 3.14 deprecation warnings remain. Node emits an informational module-type warning for the existing profile.js; no assertion failure.
+
+### New helper checks
+
+`npm run test:ownership`: **6 passed**. Covers every context identity dimension/generation/archive, association independence from private metadata, stale mutation rejection without replay, concurrent identical POST deduplication, GET abort/disposal, capped backoff and retry of terminal read reconciliation without re-polling/re-submitting completed work.
+
+### New browser checks
+
+Final browser run result: **19 passed, 0 failed** in the completed final run (1.7 minutes) against the delivered source. Total executed test assertions by suite: 23 existing regression tests + 6 new helper tests + 19 new browser tests = **48 passing tests**.
+
+The nineteen tests cover late Case A detail after B, acquisition switch during extraction, stale physiology after case switch, re-selection during physiology, stale simulation collection after context change, out-of-order landing evaluations plus context change, provenance/report ownership, both allowed/blocked automatic Stage B paths, temporary poll outage/recovery with one mutation, Cancelled and Complete cancellation races, archive cleanup, pagehide/double-click submission, late frame decode, late job submission response, unknown-public-job gating, session expiry and multi-acquisition simulation disablement.
+
+An early browser run had a test-only return-to-case assumption corrected: verified in-session associations can restore prior results, so a second Analyze click was inappropriate. A later run caught an unapplied unverified-job caption replacement, which was corrected. A completed run passed 19/19; source-ordering refinements and the interrupted last run warranted the final rerun above. Only the final completed result establishes the delivered source's full new-suite result.
+
+### Static validation, HTTP smoke and integrity checks
+
+Supplied `validate_static()` and `smoke(errors, 'http://127.0.0.1:8766')` passed with no errors. Invoked functions directly so no validator report was written into the package. All three new module asset routes returned HTTP 200 with JavaScript content type. Original ZIP/PDF SHA-256 values match those recorded above; `git diff --exit-code -- apps/cathlab_demo/cine_package` passed. `git diff --check` passed. The static validator's existing text-fallback OpenAPI check remains narrower than full schema validation.
+
+### Remaining limits and backend dependencies
+
+- CI-08 remains open. No public Job series_id is invented or private mock field consumed. Explicit successful submissions establish in-memory job associations, and extraction must match its supplied series ID. Unassociated existing jobs remain case-level and cannot enable acquisition-bound work or automatic follow-up.
+- After reload, an existing completed physiology chain may require an explicit Analyze to establish a verifiable local association. Unknown active jobs are polled to terminal and conservatively gate acquisition actions. Association persistence is intentionally absent.
+- Multi-acquisition simulation submission is disabled because public simulation records cannot identify an acquisition. Single-acquisition simulation remains available with verified current extraction/baseline. Backend clarification is required for full multi-acquisition lineage and capability restoration.
+- Backend report/provenance and fixture job_ids inconsistency (CI-18) is unchanged. UI response ownership does not repair semantic backend provenance or establish cross-client exactly-once execution.
+- Mutation timeout/transport errors can leave an unknown server outcome. The client never blindly replays a mutation; cross-reload/client idempotency and authoritative reconciliation still need backend support.
+- Browser interception verifies frontend ownership paths, not a real medical backend, live SSO, clinical accuracy or all 17 official scenarios. No full UC01-UC11 completion or clinical readiness claim. Other audit gaps remain later batches.
+
+### Manual review instructions
+
+1. Install Python requirements into `.venv`, run `.\.venv\Scripts\python.exe -m apps.cathlab_demo.cine --port 8766`, and open `http://127.0.0.1:8766/`.
+2. In the synthetic seeded case, select Analyze. Confirm normal results and single-acquisition simulation still work. Reload: existing job association is intentionally not guessed; use explicit Analyze when available.
+3. With multiple synthetic cases/acquisitions, throttle network in browser developer tools. Switch case/series during pending reads or analysis. Old charts, notices, audit panels and downloads must not populate the new context. Unknown jobs show case-level acquisition-unverified text; multi-acquisition Simulate is disabled with explanation.
+4. Start analysis, temporarily interrupt network, restore it: neutral connection feedback appears and polling recovers automatically; no second job POST is sent. Cancel near completion and observe the server-polled final state. Archive a running case and verify obsolete polling stops.
+5. Provenance remains in its existing `?test=1` synthetic footer (normal-mode access is later Batch 1D). Change context while provenance/report is pending; no old ledger/download should appear.
+6. For reproducible delayed/reordered responses, stop any manual server on 8766, run `npm ci`, `npx playwright install chromium`, `npm run test:ownership`, then `npm run test:browser`. Playwright starts/stops its own loopback server; failure traces are retained under ignored `test-results/`. No product test hooks are installed.
+
+Stop point: Batch 1A only; present results for review before Batch 1B. No UI redesign, React migration, medical calculations or frozen-resource modification.

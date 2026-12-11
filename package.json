@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "scripts": { "test:browser": "playwright test", "test:ownership": "node --test apps/cathlab_demo/tests/ownership.test.mjs" },
+  "devDependencies": { "@playwright/test": "^1.58.0" }
+}
