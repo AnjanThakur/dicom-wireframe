@@ -47,7 +47,7 @@ export function createJobPoller({ request, owns, onJob, onTerminal, onConnection
           onError(error); return;
         }
         task.failures += 1;
-        onConnection(true);
+        onConnection(true, error);
         schedule(Math.min(1000 * 2 ** Math.min(task.failures - 1, 4), 15000));
       }
     }

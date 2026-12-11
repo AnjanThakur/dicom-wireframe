@@ -73,3 +73,16 @@ These discoveries add owner questions and usability acceptance checks, not new f
 | CI-06 and other Batch 1B-1D gaps | Unchanged | Provenance access, case statuses, job stage/completed precheck display, landmarks, TIC detail and initial interval remain later work |
 
 Mutation timeouts can leave an unknown server outcome. The client deduplicates pending identical submissions and never blindly retries; a backend idempotency/reconciliation mechanism remains necessary for exactly-once guarantees across timeout/reload or separate browser clients. Cancellation is best effort and terminal truth is obtained by polling, not by optimistic local status assignment.
+
+## Batch 1B disposition
+
+| Issue | Batch 1B evidence and remaining constraint |
+|---|---|
+| CI-01 | Verbatim derived status appears in list and detail. Browser assertions distinguish archived, empty, processing, and completed badges. |
+| CI-02 | Common job rendering includes supplied queue position, stage, elapsed time and terminal state. Browser tests retain completed and failed advisory pre-check rows. |
+| CI-03 | Frame readouts and controls use 0 through 86 on the canonical cine. Frames now use the shared transport and preserve the active case after a missing-frame response. |
+| CI-07 | Verified synthetic recovery for 401, 403, 404, 409, 413, 422, 503 and malformed envelopes. Production SSO and gateway behavior still require live integration. |
+| CI-13 | Open. Failed advisory pre-check permits selection using the series pre-check field. The case badge still displays the exact supplied derived status, even when it says `needs_precheck`. |
+| CI-08 and CI-18 | Open. Public job and simulation acquisition association, and backend report/provenance lineage, still require owner clarification. |
+
+A rejected compute control stays blocked for the current context after a 409. Changing case or acquisition, or starting a new trace, clears that context. A new simulation interval or diameter can clear a simulation-specific conflict. The mutation is never replayed automatically.

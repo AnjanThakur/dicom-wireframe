@@ -1,6 +1,6 @@
 # Progress and verification
 
-Updated 2026-12-11 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514706a3e760b5e785d7ace`, branch `main`. The audit sections below are historical. Batch 1A now modifies frontend orchestration and module serving; the frozen API, fixtures, original resources and improved mock remain unchanged. All changes are uncommitted.
+Updated 2026-12-11 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514706a3e760b5e785d7ace`, branch `main`. The audit sections below are historical. Batches 1A and 1B modify frontend behavior, orchestration and module serving; the frozen API, fixtures, original resources and improved mock remain unchanged. All changes are uncommitted.
 
 ## Phase tracker
 
@@ -8,7 +8,7 @@ Updated 2026-12-11 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514
 |---|---|---|
 | 0 Discovery/audit/planning | Complete for available material | Six documents; all 11 UCs mapped individually; code/contract/scenario review; baseline suites and HTTP smoke; limited browser walkthrough |
 | Original package/wireframe comparison | Complete | Original ZIP compared in place; 70 original criteria covered; all six PDF pages visually reviewed |
-| 1 Frozen-contract compliance | Batch 1A implemented; final verification recorded below | Batch 1B onward not started; CI-08 and backend lineage clarifications remain open |
+| 1 Frozen-contract compliance | Batches 1A and 1B implemented | Batch 1C onward pending; CI-08 and backend lineage clarifications remain open |
 | 2 Professional viewer | Not started | Stable state ownership and shared transform |
 | 3 Vessel interaction | Not started | Viewer transform/draft history |
 | 4 Linked visualization | Not started | Shared selected arc and tested geometry |
@@ -199,3 +199,30 @@ Supplied `validate_static()` and `smoke(errors, 'http://127.0.0.1:8766')` passed
 6. For reproducible delayed/reordered responses, stop any manual server on 8766, run `npm ci`, `npx playwright install chromium`, `npm run test:ownership`, then `npm run test:browser`. Playwright starts/stops its own loopback server; failure traces are retained under ignored `test-results/`. No product test hooks are installed.
 
 Stop point: Batch 1A only; present results for review before Batch 1B. No UI redesign, React migration, medical calculations or frozen-resource modification.
+
+## Batch 1B status display and recovery
+
+Batch 1A is checkpointed in local commit `36c5661`. The checkpoint explicitly stages the reviewed implementation, tests, setup and planning files. Original ZIP/PDF remain outside that commit. The checkpoint was not pushed.
+
+Modified `cine.js`, `cine.html`, and `cine.css` for case badges, lifecycle, advisory pre-check, viewer feedback and inline recovery. Updated `api-client.mjs` for guarded frame blobs and validated error envelopes, and `job-poller.mjs` to pass infrastructure errors to the shared banner. Extracted the existing browser fixture harness into `synthetic-workspace.cjs`, updated the original scrub assertion in `ownership.spec.cjs`, and added `status-recovery.spec.cjs`. Before/after synthetic UI captures are under [screenshots](screenshots).
+
+### Verification
+
+- Python mock and live regression tests: 13 passed.
+- Existing geometric Node tests: 10 passed.
+- Batch 1A ownership helper tests: 6 passed.
+- Final browser suite: **39 passed** in 2.3 minutes (19 prior browser tests and 20 new Batch 1B tests). All 48 prior tests and 20 new tests passed, for 68 total.
+- Frozen package static validation and HTTP smoke passed on loopback. All four frontend module asset routes returned HTTP 200 with JavaScript content types.
+- Original ZIP/PDF still match the recorded hashes. The bundled frozen API, fixtures and mock are identical to the checkpoint.
+
+The browser tests verify criterion evidence in the matrix. Network, SSO and HTTP error fixtures are synthetic. Production SSO, CI-08, CI-13 and CI-18 remain pending. The derived case badge reflects the last authoritative case snapshot. Case status is never inferred from a job payload.
+
+### Manual review
+
+1. Start `.\.venv\Scripts\python.exe -m apps.cathlab_demo.cine --port 8766` and open `http://127.0.0.1:8766/`. Use the synthetic workspace.
+2. Open **Cases** and compare the badge in the list and detail. Run **Analyze** and inspect Queued, Running, actual stage and elapsed time, and the retained terminal row.
+3. Drag to frames 0 and 86, then use **Reference frame** to return to 16. Select another frame after any missing-frame notice.
+4. Use a synthetic upload to try the pre-check. Verify the advisory label, completion state and continued vessel selection after an advisory failure. Browser tests simulate that failure and the rest of the HTTP error paths.
+5. Stop the manual server and run `npm run test:browser` for deterministic recovery and race coverage. For specific paths run `npm run test:browser -- status-recovery.spec.cjs`.
+
+Implementation ends at Batch 1B for review.

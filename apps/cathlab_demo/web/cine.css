@@ -68,3 +68,17 @@
   .cine-frame { flex-wrap: wrap; }
   .cine-frame input { min-width: 64px; }
 }
+
+.case-state {
+  display: inline-block;
+  width: fit-content;
+  padding: .15rem .45rem;
+  border-radius: .3rem;
+  background: #e9eef4;
+  color: #273649;
+  font-size: .8rem;
+}
+.case-state[data-state="processing"], .case-state[data-state="queued"] { background: #fff0cf; color: #684300; }
+.case-state[data-state="results_available"], .case-state[data-state="extraction_complete"] { background: #dcf5ea; color: #164c3c; }
+.case-state[data-archived="true"] { background: #e4e4e7; color: #41414a; border: 1px dashed #767680; }
+#upload-notices { flex-basis: 100%; }

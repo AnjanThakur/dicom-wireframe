@@ -22,8 +22,9 @@
         <div class="card case-panel">
           <nav id="cases" aria-label="Open case"></nav>
           <form id="create-case" hidden>
+            <div id="create-notices" class="notices" role="status"></div>
             <label for="case-label">Case name</label>
-            <input id="case-label" type="text" maxlength="100" required>
+            <input id="case-label" type="text" maxlength="100" required aria-describedby="create-notices">
             <button type="submit" class="secondary">New case</button>
           </form>
           <div class="case-options">
@@ -39,10 +40,11 @@
     <div id="notice" class="message" role="status" hidden></div>
       <div class="case-workspace" id="case-workspace" hidden>
         <section class="studybar" aria-labelledby="case-title">
-          <div class="study-copy"><h1 id="case-title"></h1><p id="case-status"></p></div>
+          <div class="study-copy"><h1 id="case-title"></h1><p id="case-status"></p><p id="derived-status"></p></div>
           <div class="actions">
             <label class="button secondary" for="upload">Upload angiogram</label>
-            <input type="file" id="upload" hidden>
+            <input type="file" id="upload" hidden aria-describedby="upload-notices">
+            <div id="upload-notices" class="notices" role="status"></div>
           </div>
         </section>
         <div class="cine-grid">
@@ -68,7 +70,9 @@
                   <button type="button" class="secondary small" id="next-frame" aria-label="Next frame">›</button>
                   <button type="button" class="secondary small" id="reference-frame" hidden>Show trace</button>
                 </div>
+                <p id="precheck-advisory" class="hint" hidden></p>
                 <div id="precheck-notices" class="notices"></div>
+                <div id="acquisition-notices" class="notices" role="status"></div>
                 <details id="image-details" class="user-details" hidden>
                   <summary>Image details</summary>
                   <p class="hint" id="series-meta"></p>
@@ -114,6 +118,7 @@
                     <button id="run-analysis" class="primary" type="button" hidden>Analyze</button>
                   </div>
                 </div>
+                <div id="analysis-action-notices" class="notices" role="status"></div>
                 <div id="jobs" class="job-list" aria-live="polite"></div>
                 <label for="transit-sample" id="transit-field" hidden>Sample<select id="transit-sample"></select></label>
                 <div id="cine-chart" aria-label="Vessel profile chart" hidden></div>

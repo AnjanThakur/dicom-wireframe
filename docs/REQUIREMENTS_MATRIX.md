@@ -271,3 +271,21 @@ The original criterion text and earlier source-line references remain the audit 
 | Archive/session cleanup | Obsolete timers/controllers and follow-up tasks stopped; no navigation-era finally unlock | Browser archive, pagehide/double-submit and 401 session-expiry cases |
 
 These tests establish the named asynchronous paths only. They do not verify all UC01-UC11 criteria, clinical results, real SSO, all 17 scenarios, all HTTP recovery variants, or production multi-client backend lineage. Batches 1B onward remain pending.
+
+## Batch 1B criterion evidence
+
+The entries below update the applicable audit rows. They record specific assertions against the shipped page with synthetic interception. Whole-use-case disposition still depends on the remaining criteria.
+
+| Criterion | Batch 1B disposition | Browser evidence |
+|---|---|---|
+| UC01-01, UC01-04 | Verified for the displayed states | Case list and detail show the supplied status verbatim. Empty, processing, results available, and archived badges are visually distinct. |
+| UC01-05 | Verified for configured and unavailable sign-in, inaccessible and missing cases, upload rejection, and malformed envelopes | Cases remain selectable after a different case is denied or missing. Upload message and remediation appear inline. Unexpected response bodies use neutral copy. |
+| UC02-01, UC02-02, UC02-06 | Frame indexing and missing-frame recovery verified | Canonical frames 0, 16, and 86, reference return, rapid/delayed scrub isolation, and recovery by choosing another frame. Full cine playback performance is outside this check. |
+| UC02-03, UC02-04, UC02-05 | Lifecycle and advisory paths verified | Queued position, Running stage and fractional seconds, successful/warning Complete and failed advisory paths. The warning and remediation are rendered verbatim and vessel selection remains available. |
+| UC07-03 | Verified for the Stage V lifecycle fields | Simulation displays Queued position, Running stage and seconds, then Complete. Job elements contain no fabricated percentage. |
+| UC10-01, X10 | Inline error paths verified for tested operations | Upload 413 and 422, and 422 for case creation, pre-check, vessel selection, analysis, landing and simulation. Label, draft seeds and diameter survive rejection. |
+| UC10-02 | Ordering conflict and endpoint-specific rebound verified | 409 refreshes case/jobs and blocks the contradicted action. Missing report preserves the case. Missing case returns to filtered case list. |
+| UC10-03, UC10-04, X11 | Prior polling safeguards retained, neutral infrastructure feedback verified | Both cancellation races, temporary poll interruption, and 503 submission with neutral backend copy. |
+| X08, X09 | Verified against synthetic responses | Configured SSO redirect preserves return path and query. Unavailable login clears the workspace. 403 hides inaccessible case from the current session, including when access is revoked during use. Late mutation errors from another case are ignored. |
+
+S03 and S04 advisory behavior and S10/S17 lifecycle/ordering have focused synthetic checks. This batch does not execute every original scenario end to end. See the earlier scenario matrix for pending evidence.

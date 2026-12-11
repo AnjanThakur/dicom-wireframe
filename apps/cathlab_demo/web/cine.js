@@ -3,7 +3,9 @@ import { createApiClient, json } from './api-client.mjs';
 import { createJobPoller, terminal } from './job-poller.mjs';
 const $ = id => document.getElementById(id);
 const titles = { precheck: "Image check", stage_a: "Preparing the vessel", stage_b: "Analysis", stage_v: "Simulation" };
-const api = "/api/v1";
+const inaccessibleCases = new Set();
+let serviceNotice = "";
+const conflicts = new Set();
 const viewer = $("viewer");
 const ink = viewer.getContext("2d");
 const chart = $("cine-chart");
@@ -27,12 +29,17 @@ const submittedParams = new Map();
 let listSequence = 0;
 let actionToken = null;
 let pollingInterrupted = false;
+let pollingNotice = "";
 let disposed = false;
 let healthSequence = 0;
 const poller = createJobPoller({ request: (...args) => request(...args),
   owns: context => session.owns(context) && !state.case?.archived,
-  onConnection: interrupted => { pollingInterrupted = interrupted; if (!disposed) render(); },
-  onError: error => failure(error),
+  onConnection: (interrupted, error) => {
+    pollingInterrupted = interrupted;
+    pollingNotice = error?.status === 503 ? error.payload?.message || "" : interrupted ? pollingNotice : "";
+    if (!disposed) render();
+  },
+  onError: error => { void recover(error); },
   onJob: fresh => {
     jobRevision += 1;
     state.jobs = [fresh, ...state.jobs.filter(item => item.job_id !== fresh.job_id)]
@@ -53,7 +60,7 @@ const poller = createJobPoller({ request: (...args) => request(...args),
         && state.extraction?.series_id === context.seriesId && !state.case.archived) {
         try { await startJob(`/cases/${encodeURIComponent(context.caseId)}/jobs`,
           { type: 'stage_b', series_id: context.seriesId }); }
-        catch (error) { if (session.owns(context)) failure(error); }
+        catch (error) { if (session.owns(context)) await recover(error, $("analysis-action-notices"), "run-analysis"); }
       }
     }
     if (!session.owns(context)) return;
@@ -67,10 +74,12 @@ const poller = createJobPoller({ request: (...args) => request(...args),
 function invalidateOperations() {
   poller.stop();
   session.invalidate();
+  state.images = new Map();
   refreshSequence += 1;
   clearTimeout(landingTimer);
   evaluationSequence += 1;
   state.followAnalysisJob = null;
+  conflicts.clear();
   actionToken = null;
   state.busy = false;
 }
@@ -95,25 +104,34 @@ const hasTrace = () => Boolean(state.accepted || state.extraction || latest("sta
 const tracing = () => checked() && (!hasTrace() || Boolean(state.editBackup));
 const isHardStop = job => job?.status === "Failed" && job.reasons.some(reason => reason.severity === "hard_stop"
   || reason.code === "PERSIST.STARTUP_HASH_MISMATCH");
-const request = createApiClient(session, () => {
+const request = createApiClient(session, authenticationRequired);
+
+function authenticationRequired(error) {
+  if (disposed) return;
   const signIn = state.config.sign_in_url;
-  invalidateOperations();
-  state.case = null;
-  resetSeries(null);
-  render();
+  const returnTo = location.pathname + location.search;
+  clearCase();
+  $("cases").replaceChildren();
+  $("create-case").hidden = true;
+  $("include-archived").disabled = true;
+  $("case-menu").open = false;
   session.dispose();
   submittedParams.clear();
   disposed = true;
   clearInterval(healthTimer);
   if (signIn && !redirectingToSignIn) {
-    const login = new URL(signIn, location.origin);
-    if (['https:', 'http:'].includes(login.protocol)) {
-      login.searchParams.set('return_to', location.pathname + location.search);
-      redirectingToSignIn = true;
-      location.assign(login);
-    }
+    try {
+      const login = new URL(signIn, location.origin);
+      if (['https:', 'http:'].includes(login.protocol)) {
+        login.searchParams.set('return_to', returnTo);
+        redirectingToSignIn = true;
+        location.assign(login);
+        return;
+      }
+    } catch { /* Show the recovery message when the sign-in URL is unusable. */ }
   }
-});
+  message([error.payload?.message, "Sign-in is unavailable. Reload to try again."].filter(Boolean).join(" "));
+}
 
 function message(text = "", error = false) {
   $("notice").textContent = text;
@@ -135,18 +153,78 @@ function notices(container, entries = []) {
   }));
 }
 
+function errorNotice(error) {
+  const payload = error.payload;
+  return {
+    ...state.registry[payload?.code],
+    severity: error.infrastructure || !payload ? "info" : "error",
+    user_message: payload?.message || "The service could not complete the request.",
+    remediation: [payload?.remediation, payload?.details?.remediation,
+      state.registry[payload?.code]?.remediation].find(value => typeof value === "string" && value.trim()),
+  };
+}
+
 function failure(error, container) {
-  state.compute = error.status === 503 ? false : state.compute;
-  if (container) {
-    const code = error.payload?.code;
-    notices(container, [{ ...state.registry[code], severity: state.registry[code]?.severity || "error",
-      user_message: error.payload?.message || error.message }]);
-  } else {
-    message(error.message, error.status !== 503);
+  const notice = errorNotice(error);
+  if (error.status === 503) {
+    state.compute = false;
+    serviceNotice = [notice.user_message, notice.remediation].filter(Boolean).join(" ");
+    render();
+    return;
+  }
+  if (container) notices(container, [notice]);
+  else message([notice.user_message, notice.remediation].filter(Boolean).join(" "), notice.severity === "error");
+}
+
+function clearCase() {
+  invalidateOperations();
+  ++state.epoch;
+  state.case = null;
+  state.jobs = [];
+  resetSeries(null);
+  render();
+}
+
+async function recover(error, target, action) {
+  if (disposed || error instanceof StaleOperation) return;
+  if (error.status === 401) { authenticationRequired(error); return; }
+  const caseMatch = /^\/cases\/([^/?]+)(?:[/?]|$)/.exec(error.path || "");
+  const affectedCase = caseMatch ? decodeURIComponent(caseMatch[1]) : null;
+  const caseMissing = error.status === 404 && affectedCase && /^\/cases\/[^/?]+$/.test(error.path);
+  if ((error.status === 403 && (affectedCase || state.case)) || caseMissing) {
+    const id = affectedCase || state.case.case_id;
+    inaccessibleCases.add(id);
+    $("cases").querySelectorAll("button").forEach(button => {
+      if (button.dataset.caseId === id) button.remove();
+    });
+    clearCase();
+    const url = new URL(location.href);
+    url.searchParams.delete("case");
+    history.replaceState({}, "", url);
+    $("case-menu").open = true;
+    failure(error);
+    await caseList().catch(() => {});
+    return;
+  }
+  failure(error, target);
+  if (!state.case || ![404, 409].includes(error.status)) return;
+  if (error.status === 409 && action) conflicts.add(action);
+  const context = session.capture();
+  try {
+    await refresh(state.epoch);
+    if (session.owns(context)) {
+      render();
+      await caseList();
+    }
+  } catch (refreshError) {
+    if (!session.owns(context) || refreshError instanceof StaleOperation) return;
+    if (refreshError.path === casePath() && [403, 404].includes(refreshError.status)) {
+      await recover(refreshError);
+    }
   }
 }
 
-async function act(operation, target) {
+async function act(operation, target, action) {
   if (state.busy || disposed) return;
   const context = session.capture();
   const token = {};
@@ -158,8 +236,7 @@ async function act(operation, target) {
   try { await operation(); }
   catch (error) {
     if (session.owns(context) && !(error instanceof StaleOperation)) {
-      failure(error, target);
-      if (error.status === 409) await refresh(state.epoch).catch(() => {});
+      await recover(error, target, action);
     }
   } finally {
     if (actionToken === token) { actionToken = null; state.busy = false; render(); }
@@ -170,10 +247,14 @@ async function caseList() {
   const sequence = ++listSequence;
   const list = await request(`/cases?limit=50&include_archived=${$("include-archived").checked}`);
   if (sequence !== listSequence) throw new StaleOperation();
-  $("cases").replaceChildren(...list.cases.map(item => {
+  const visible = list.cases.filter(item => !inaccessibleCases.has(item.case_id));
+  $("cases").replaceChildren(...visible.map(item => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "secondary";
+    button.dataset.caseId = item.case_id;
+    button.setAttribute("aria-label", item.label);
+    button.setAttribute("aria-description", [item.archived && "Archived", item.derived_status].filter(Boolean).join(", "));
     button.setAttribute("aria-current", String(item.case_id === state.case?.case_id));
     button.append(document.createTextNode(item.label));
     if (item.archived) {
@@ -181,10 +262,20 @@ async function caseList() {
       caption.textContent = "Archived";
       button.append(caption);
     }
-    button.addEventListener("click", () => openCase(item.case_id).catch(error => { if (!(error instanceof StaleOperation)) failure(error); }));
+    const badge = document.createElement("small");
+    renderCaseStatus(badge, item);
+    button.append(badge);
+    button.addEventListener("click", () => openCase(item.case_id).catch(error => recover(error)));
     return button;
   }));
-  return list.cases;
+  return visible;
+}
+
+function renderCaseStatus(node, record) {
+  node.textContent = record.derived_status || "";
+  node.className = "case-state";
+  node.dataset.state = record.derived_status || "";
+  node.dataset.archived = String(record.archived);
 }
 
 const formatStatus = status => (status || "").replaceAll("_", " ");
@@ -212,18 +303,15 @@ function resetSeries(series) {
   $("seed-kind").value = "vessel";
   $("branch-group-field").hidden = true;
   drawFrame();
-  $("selection-notices").replaceChildren();
+  $("frame-message").hidden = true;
+  for (const id of ["selection-notices", "upload-notices", "create-notices", "acquisition-notices", "result-notices", "analysis-action-notices"]) $(id).replaceChildren();
   clearOutputs();
 }
 
 async function openCase(id) {
   if (disposed) return;
-  invalidateOperations();
-  ++state.epoch;
-  state.case = null;
-  state.jobs = [];
-  resetSeries(null);
-  render();
+  message();
+  clearCase();
   const context = session.capture();
   const selected = await request(`/cases/${encodeURIComponent(id)}`);
   session.assert(context);
@@ -256,7 +344,13 @@ async function refresh(epoch, showReference = false) {
     clearOutputs();
   }
   state.case = record;
-  state.series = record.series.find(series => series.series_id === context.seriesId) || null;
+  const selectedSeries = record.series.find(series => series.series_id === context.seriesId);
+  if (context.seriesId && !selectedSeries) {
+    invalidateOperations();
+    resetSeries(null);
+  } else {
+    state.series = selectedSeries || null;
+  }
   state.jobs = jobs.jobs.filter(job => job.case_id === record.case_id);
   // Version/archive transition deliberately starts a new operation generation.
   if (!session.owns(context)) return refresh(state.epoch, showReference);
@@ -333,10 +427,17 @@ async function startJob(path, body) {
 
 function frameImage(index) {
   if (!state.images.has(index)) {
-    const image = new Image();
-    image.src = `${api}${seriesPath()}/frames/${index}`;
-    const promise = image.decode().then(() => image);
-    promise.catch(() => {});
+    const cache = state.images;
+    const promise = request(`${seriesPath()}/frames/${index}`, {}, "/api/v1", "image").then(async blob => {
+      const image = new Image();
+      const url = URL.createObjectURL(blob);
+      try {
+        image.src = url;
+        await image.decode();
+        return image;
+      } finally { URL.revokeObjectURL(url); }
+    });
+    promise.catch(() => { if (cache.get(index) === promise) cache.delete(index); });
     state.images.set(index, promise);
   }
   return state.images.get(index);
@@ -359,11 +460,17 @@ async function loadFrame() {
       if (index >= 0 && index < series.n_frames) frameImage(index);
     }
     for (const index of images.keys()) if (Math.abs(index - frame) > 4) images.delete(index);
-  } catch {
+  } catch (error) {
     if (!session.owns(context) || epoch !== state.epoch || frame !== state.frame || images !== state.images) return;
     drawFrame();
     state.shownFrame = null;
-    $("frame-message").textContent = "Frame unavailable. Select another frame.";
+    if ([401, 403, 503].includes(error.status)) {
+      await recover(error);
+      if (!session.owns(context)) return;
+    }
+    const notice = errorNotice(error);
+    $("frame-message").textContent = [error.payload && notice.user_message, notice.remediation,
+      "Frame unavailable. Select another frame."].filter(Boolean).join(" ");
     $("frame-message").hidden = false;
   }
 }
@@ -373,6 +480,8 @@ function setFrame(index) {
   if (!state.series) return;
   state.frame = Math.min(state.series.n_frames - 1, Math.max(0, index));
   state.hoveredArc = null;
+  $("frame-message").hidden = true;
+  if (state.shownFrame !== state.frame) drawFrame();
   renderFrameControls();
   loadFrame();
 }
@@ -427,7 +536,7 @@ function renderFrameControls() {
   $("image-stage").hidden = !count;
   $("image-empty").hidden = Boolean(count);
   $("frame-controls").hidden = !count;
-  $("frame-readout").textContent = count ? `${state.frame + 1} of ${count}` : "";
+  $("frame-readout").textContent = count ? `${state.frame} / ${count - 1}` : "";
   $("frame").max = Math.max(0, count - 1);
   $("frame").value = state.frame;
   $("frame").disabled = !count;
@@ -442,23 +551,37 @@ function renderJobs() {
   const scopedJobs = state.jobs.filter(job => job.case_id === state.case?.case_id
     && job.analysis_version === state.case?.analysis_version);
   const visible = scopedJobs.filter(job => !terminal.has(job.status)
-    || (job.status === "Failed" || job.status === "Cancelled") && job === scopedJobs.find(item => item.type === job.type) && job.type !== "precheck");
+    || job === scopedJobs.find(item => item.type === job.type && jobBound(item) === jobBound(job)));
+  const precheck = state.jobs.find(job => job.type === "precheck" && job.case_id === state.case?.case_id
+    && terminal.has(job.status) && session.associated(job));
+  if (precheck && !visible.includes(precheck) && !visible.some(job => job.type === "precheck" && jobBound(job))) {
+    visible.push(precheck);
+  }
   $("jobs").replaceChildren(...visible.map(jobRow));
-  const precheck = latest("precheck");
-  notices($("precheck-notices"), [...(precheck?.reasons || []), ...(state.case?.active_notices || [])]);
+  const advisory = $("precheck-advisory");
+  advisory.hidden = !state.series;
+  const status = checked() ? formatStatus(state.series.precheck_status) : "";
+  advisory.textContent = `${status ? `Pre-check: ${status}. ` : ""}Pre-check is advisory. Passing does not guarantee successful analysis.`;
+  notices($("precheck-notices"), state.case?.active_notices || []);
 }
 
 function jobStatus(job) {
-  if (job.status === "Queued") return job.queue_position ? `Queued · position ${job.queue_position}` : "Queued";
-  if (job.status === "Running") return `Running · ${Math.floor(job.elapsed_seconds || 0)} s`;
+  if (job.status === "Queued" && Number.isFinite(job.queue_position)) {
+    return `Queued · position ${job.queue_position}`;
+  }
+  if (job.status === "Running") {
+    const elapsed = Number.isFinite(job.elapsed_seconds) ? `${job.elapsed_seconds} s` : null;
+    return ["Running", job.stage, elapsed].filter(Boolean).join(" · ");
+  }
   return job.status;
 }
 
 function jobRow(job) {
   const row = document.createElement("div");
   row.className = "job";
+  row.dataset.status = job.status;
   const caption = document.createElement("span");
-  caption.textContent = `${jobBound(job) ? titles[job.type] : "Case job (acquisition unverified)"} · ${jobStatus(job)}`;
+  caption.textContent = `${(jobBound(job) || job.type === "precheck" && session.associated(job)) ? titles[job.type] : "Case job (acquisition unverified)"} · ${jobStatus(job)}`;
   row.append(caption);
   if (!terminal.has(job.status)) {
     const button = document.createElement("button");
@@ -486,13 +609,14 @@ function jobRow(job) {
 
 function render() {
   $("system-message").hidden = state.compute && !pollingInterrupted;
-  $("system-message").textContent = pollingInterrupted ? "Connection interrupted. Checking job status again automatically." : "Analysis service temporarily unavailable.";
+  $("system-message").textContent = pollingInterrupted ? [pollingNotice, "Connection interrupted. Checking job status again automatically."].filter(Boolean).join(" ") : serviceNotice || "Analysis service temporarily unavailable.";
   $("case-workspace").hidden = !state.case;
   if (!state.case) return;
   const { case: record, series, marks, accepted, extraction, results } = state;
   $("case-title").textContent = record.label;
   $("case-status").textContent = record.archived ? "Archived" : "";
   $("case-status").hidden = !record.archived;
+  renderCaseStatus($("derived-status"), record);
   $("analysis-version").textContent = `Analysis version ${record.analysis_version}`;
   $("archive").hidden = record.archived;
   $("archive").disabled = !writable();
@@ -500,13 +624,13 @@ function render() {
   $("series").value = series?.series_id || "";
   $("series").disabled = !record.series.length;
   $("series-picker").hidden = record.series.length < 2;
-  $("upload").disabled = !writable();
+  $("upload").disabled = conflicts.has("upload") || !writable();
   $("delete-series").hidden = !series || Boolean(state.jobs.length) || record.archived;
-  $("delete-series").disabled = !writable();
+  $("delete-series").disabled = conflicts.has("delete-series") || !writable();
   $("image-details").hidden = !series;
   $("series-meta").textContent = series?.quality_metrics_display || (state.config.synthetic_mock
     ? "Upload a test file to load the synthetic cine." : "Upload a DICOM series to review the cine.");
-  $("precheck").disabled = unknownActive() || !series || !writable() || active("precheck") || !state.compute;
+  $("precheck").disabled = conflicts.has("precheck") || unknownActive() || !series || !writable() || active("precheck") || !state.compute;
   const marking = tracing() && writable();
   const vesselPoints = marks.filter(mark => !mark.role).length;
   $("trace-panel").hidden = !series || !tracing() || record.archived;
@@ -518,7 +642,7 @@ function render() {
   $("point-count").textContent = `${vesselPoints} ${vesselPoints === 1 ? "point" : "points"}`;
   $("undo").disabled = !marking || !marks.length || accepted;
   $("reset-points").disabled = !marking || !marks.length;
-  $("confirm-seeds").disabled = !marking || accepted || vesselPoints < 6 || state.seedFrame !== state.frame;
+  $("confirm-seeds").disabled = conflicts.has("confirm-seeds") || !marking || accepted || vesselPoints < 6 || state.seedFrame !== state.frame;
   const a = latest("stage_a");
   const b = latest("stage_b");
   const running = unknownActive() || active("precheck") || active("stage_a") || active("stage_b") || Boolean(state.followAnalysisJob);
@@ -528,9 +652,9 @@ function render() {
     || running || isHardStop(a) || record.archived;
   $("run-analysis").hidden = !extraction || Boolean(results) || tracing() || running
     || b?.status === "Complete" || record.archived;
-  $("run-extraction").disabled = unknownActive() || !writable() || !state.compute || !series || !selectionReady
+  $("run-extraction").disabled = conflicts.has("run-extraction") || unknownActive() || !writable() || !state.compute || !series || !selectionReady
     || Boolean(extraction) || active("stage_a") || active("stage_b") || isHardStop(a);
-  $("run-analysis").disabled = unknownActive() || !chainKnown() || !writable() || !state.compute || !extraction || active("stage_b")
+  $("run-analysis").disabled = conflicts.has("run-analysis") || unknownActive() || !chainKnown() || !writable() || !state.compute || !extraction || active("stage_b")
     || b?.status === "Complete" || isHardStop(a);
   $("result-label").hidden = results?.outcome_status !== "partial";
   $("result-label").textContent = "Partial result";
@@ -598,7 +722,7 @@ function renderLanding() {
   $("distal-value").textContent = `${dist.toFixed(2)} mm`;
   $("interval-caption").textContent = `${(dist - prox).toFixed(2)} mm span`;
   $("simulate").title = state.case.series.length !== 1 ? "Simulation records have no verified acquisition association for a case with multiple acquisitions." : "";
-  $("simulate").disabled = state.case.series.length !== 1 || !writable() || !state.compute || !$("stent-diameter").validity.valid
+  $("simulate").disabled = conflicts.has("simulate") || state.case.series.length !== 1 || !writable() || !state.compute || !$("stent-diameter").validity.valid
     || !(Number($("stent-diameter").value) > .5);
   $("simulation-field").hidden = !state.simulations.length;
   $("simulations").replaceChildren(new Option("Baseline only", ""), ...state.simulations.map(item =>
@@ -716,6 +840,7 @@ async function renderPlot() {
 function updateInterval() {
   if (!eligible() || !writable()) return;
   evaluationSequence += 1;
+  conflicts.delete("simulate");
   clearTimeout(landingTimer);
   state.evaluation = null;
   $("landing-notices").replaceChildren();
@@ -742,7 +867,7 @@ function evaluateLanding() {
       notices($("landing-notices"), evaluated.notices);
       renderResults();
     } catch (error) {
-      if (session.owns(context) && epoch === state.epoch && sequence === evaluationSequence) failure(error, $("landing-notices"));
+      if (session.owns(context) && epoch === state.epoch && sequence === evaluationSequence) await recover(error, $("landing-notices"));
     }
   }, 300);
 }
@@ -773,7 +898,7 @@ $("create-case").addEventListener("submit", event => {
     const record = await request("/cases", json({ label }));
     $("case-label").value = "";
     await openCase(record.case_id);
-  });
+  }, $("create-notices"));
 });
 $("include-archived").addEventListener("change", () => act(caseList));
 $("archive").addEventListener("click", () => act(async () => {
@@ -795,7 +920,7 @@ $("upload").addEventListener("change", event => {
     resetSeries(series);
     await refresh(state.epoch);
     await caseList();
-  });
+  }, $("upload-notices"), "upload");
 });
 $("series").addEventListener("change", event => {
   const series = state.case.series.find(item => item.series_id === event.target.value);
@@ -811,12 +936,12 @@ $("delete-series").addEventListener("click", () => act(async () => {
   resetSeries(current);
   await refresh(++state.epoch);
   await caseList();
-}));
+}, $("acquisition-notices"), "delete-series"));
 $("previous-frame").addEventListener("click", () => setFrame(state.frame - 1));
 $("next-frame").addEventListener("click", () => setFrame(state.frame + 1));
 $("frame").addEventListener("input", event => setFrame(Number(event.target.value)));
 $("reference-frame").addEventListener("click", () => setFrame(state.extraction?.reference_frame_index ?? state.seedFrame));
-$("precheck").addEventListener("click", () => act(() => startJob(`${seriesPath()}/precheck`, {})));
+$("precheck").addEventListener("click", () => act(() => startJob(`${seriesPath()}/precheck`, {}), $("acquisition-notices"), "precheck"));
 $("seed-kind").addEventListener("change", event => { $("branch-group-field").hidden = event.target.value === "vessel"; });
 $("branch-options").addEventListener("toggle", event => {
   if (event.currentTarget.open) return;
@@ -862,14 +987,14 @@ $("confirm-seeds").addEventListener("click", () => act(async () => {
   invalidateOperations();
   await refresh(++state.epoch);
   await caseList();
-}, $("selection-notices")));
+}, $("selection-notices"), "confirm-seeds"));
 $("run-extraction").addEventListener("click", () => act(async () => {
   const context = session.capture();
   const job = await startJob(`${casePath()}/jobs`, { type: "stage_a", series_id: state.series.series_id });
   if (job && session.owns(context)) state.followAnalysisJob = { jobId: job.job_id, context };
-}));
+}, $("analysis-action-notices"), "run-extraction"));
 $("run-analysis").addEventListener("click", () => act(() =>
-  startJob(`${casePath()}/jobs`, { type: "stage_b", series_id: state.series.series_id })));
+  startJob(`${casePath()}/jobs`, { type: "stage_b", series_id: state.series.series_id }), $("analysis-action-notices"), "run-analysis"));
 for (const button of tabs) {
   button.addEventListener("click", () => {
     state.view = button.dataset.view;
@@ -898,10 +1023,13 @@ for (const id of ["proximal", "distal"]) {
   $(id).addEventListener("input", updateInterval);
   $(id).addEventListener("change", evaluateLanding);
 }
-$("stent-diameter").addEventListener("input", renderLanding);
+$("stent-diameter").addEventListener("input", () => {
+  conflicts.delete("simulate");
+  renderLanding();
+});
 $("simulate").addEventListener("click", () => act(() => startJob(`${casePath()}/virtual-stent`, {
   ...state.interval, stent_diameter_mm: Number($("stent-diameter").value),
-}), $("simulation-notices")));
+}), $("simulation-notices"), "simulate"));
 $("simulations").addEventListener("change", event => {
   state.simulatedId = event.target.value;
   schedulePlot();
@@ -958,6 +1086,7 @@ async function checkHealth() {
     const health = await request("/health");
     if (!session.owns(context) || sequence !== healthSequence) return;
     state.compute = health.status === "ok" && health.compute_available !== false;
+    if (state.compute) serviceNotice = "";
   } catch {
     if (!session.owns(context) || sequence !== healthSequence) return;
     state.compute = false;
@@ -980,11 +1109,11 @@ async function initialize() {
     await checkHealth();
     const cases = await caseList();
     const requested = new URL(location.href).searchParams.get("case");
-    const initial = cases.find(item => item.case_id === requested) || cases[0];
-    if (initial) await openCase(initial.case_id);
+    const initial = requested || cases[0]?.case_id;
+    if (initial) await openCase(initial);
     else $("case-menu").open = true;
   } catch (error) {
-    if (!(error instanceof StaleOperation) && !disposed) failure(error);
+    if (!(error instanceof StaleOperation) && !disposed) await recover(error);
   }
 }
 initialize();
