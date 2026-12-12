@@ -15,6 +15,8 @@ const state = {
   editBackup: null, planOpen: false, followAnalysisJob: null,
 };
 let landingTimer;
+let markHistory = [];
+let draggedMark = null;
 let evaluationSequence = 0;
 let chartRendering = false;
 let chartDirty = false;
@@ -32,6 +34,9 @@ const writable = () => !state.case?.archived && !state.busy;
 const hasTrace = () => Boolean(state.accepted || state.extraction || latest("stage_a")
   || state.case?.derived_status === "ready_for_analysis");
 const tracing = () => checked() && (!hasTrace() || Boolean(state.editBackup));
+const traceFrame = () => state.seedFrame ?? state.editBackup?.seedFrame;
+const canMark = () => state.series && tracing() && writable()
+  && (traceFrame() == null || traceFrame() === state.frame);
 const isHardStop = job => job?.status === "Failed" && job.reasons.some(reason => reason.severity === "hard_stop"
   || reason.code === "PERSIST.STARTUP_HASH_MISMATCH");
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -152,6 +157,8 @@ function clearOutputs() {
 
 function resetSeries(series) {
   state.series = series || null;
+  markHistory = [];
+  draggedMark = null;
   Object.assign(state, { frame: 0, images: new Map(), marks: [], seedFrame: null, shownFrame: null,
     accepted: false, editBackup: null });
   $("branch-options").open = false;
@@ -188,6 +195,13 @@ async function refresh(epoch, showReference = false) {
   state.case = record;
   state.series = record.series.find(series => series.series_id === state.series?.series_id) || null;
   state.jobs = jobs.jobs;
+  const selection = record.vessel_selection;
+  if (showReference && selection && selection.series_id === state.series?.series_id) {
+    state.marks = [...selection.vessel_seeds, ...selection.branch_seeds];
+    state.seedFrame = selection.frame_index;
+    state.accepted = true;
+    setFrame(state.seedFrame);
+  }
   const version = record.analysis_version;
   const a = latest("stage_a");
   const b = latest("stage_b");
@@ -323,7 +337,7 @@ function drawFrame(image) {
   ink.clearRect(0, 0, viewer.width, viewer.height);
   if (!image) return;
   ink.drawImage(image, 0, 0);
-  const geometry = state.extraction?.reference_frame_index === state.frame
+  const geometry = !tracing() && state.extraction?.reference_frame_index === state.frame
     ? state.extraction.vessel_geometry_display : null;
   if (geometry) {
     ink.beginPath();
@@ -375,9 +389,14 @@ function renderFrameControls() {
   $("frame").disabled = !count;
   $("previous-frame").disabled = !count || state.frame === 0;
   $("next-frame").disabled = !count || state.frame >= count - 1;
-  const reference = state.extraction?.reference_frame_index ?? state.seedFrame;
+  const reference = tracing() ? traceFrame() : state.extraction?.reference_frame_index ?? state.seedFrame;
   $("reference-frame").hidden = reference == null || reference === state.frame;
-  viewer.classList.toggle("editing", Boolean(count && tracing() && writable()));
+  viewer.classList.toggle("editing", Boolean(canMark()));
+  $("trace-guide").textContent = reference != null && tracing() && reference !== state.frame
+    ? "Select Show trace to return to the frame with your points."
+    : state.editBackup?.marks.length
+      ? "Drag a point to adjust it. Click to add a point, then confirm the trace."
+      : "Click at least six points from the start of the vessel to the end.";
 }
 
 function renderJobs() {
@@ -451,13 +470,16 @@ function render() {
   $("trace-panel").hidden = !series || !tracing() || record.archived;
   $("edit-selection").hidden = !series || !checked() || !hasTrace() || Boolean(state.editBackup) || record.archived;
   $("edit-selection").disabled = !writable();
+  $("edit-selection").textContent = marks.length ? "Edit trace" : "Redraw trace";
   $("cancel-selection").hidden = !state.editBackup;
+  $("cancel-selection").disabled = !writable();
   $("seed-kind").disabled = !marking;
   $("branch-group").disabled = !marking;
   $("point-count").textContent = `${vesselPoints} ${vesselPoints === 1 ? "point" : "points"}`;
-  $("undo").disabled = !marking || !marks.length || accepted;
+  $("undo").disabled = !marking || !markHistory.length;
   $("reset-points").disabled = !marking || !marks.length;
-  $("confirm-seeds").disabled = !marking || accepted || vesselPoints < 6 || state.seedFrame !== state.frame;
+  $("confirm-seeds").disabled = !marking || accepted || vesselPoints < 6
+    || !markHistory.length || state.seedFrame !== state.frame;
   const a = latest("stage_a");
   const b = latest("stage_b");
   const running = active("precheck") || active("stage_a") || active("stage_b") || Boolean(state.followAnalysisJob);
@@ -681,23 +703,72 @@ function evaluateLanding() {
   }, 300);
 }
 
-viewer.addEventListener("click", event => {
-  if (!state.series || !tracing() || !writable() || state.shownFrame !== state.frame) return;
+function tracePosition(event) {
   const box = viewer.getBoundingClientRect();
   const scale = Math.min(box.width / viewer.width, box.height / viewer.height);
-  const x = (event.clientX - box.left - (box.width - viewer.width * scale) / 2) / scale;
-  const y = (event.clientY - box.top - (box.height - viewer.height * scale) / 2) / scale;
-  if (x < 0 || x >= viewer.width || y < 0 || y >= viewer.height) return;
-  if (state.seedFrame !== state.frame || state.accepted) state.marks = [];
-  state.seedFrame = state.frame;
-  state.accepted = false;
-  state.marks.push({ x_px: x, y_px: y, ...($("seed-kind").value === "vessel" ? {} : {
-    role: $("seed-kind").value, branch_group_id: `branch-${$("branch-group").value || "1"}`,
-  }) });
+  return {
+    x: (event.clientX - box.left - (box.width - viewer.width * scale) / 2) / scale,
+    y: (event.clientY - box.top - (box.height - viewer.height * scale) / 2) / scale,
+    scale,
+  };
+}
+
+function rememberMarks() {
+  markHistory.push({ marks: [...state.marks], seedFrame: state.seedFrame });
+}
+
+function renderMarks() {
   $("selection-notices").replaceChildren();
   render();
   loadFrame();
+}
+
+viewer.addEventListener("pointerdown", event => {
+  if (!event.isPrimary || event.button !== 0 || !canMark() || state.shownFrame !== state.frame) return;
+  const { x, y, scale } = tracePosition(event);
+  if (x < 0 || x >= viewer.width || y < 0 || y >= viewer.height) return;
+  let nearest = -1;
+  let distance = 10 / scale;
+  for (const [index, mark] of state.marks.entries()) {
+    const offset = Math.hypot(x - mark.x_px, y - mark.y_px);
+    if (offset < distance) {
+      nearest = index;
+      distance = offset;
+    }
+  }
+  if (nearest !== -1) {
+    draggedMark = { index: nearest, pointerId: event.pointerId, x, y, original: state.marks[nearest], moved: false };
+    viewer.setPointerCapture(event.pointerId);
+    return;
+  }
+
+  rememberMarks();
+  state.seedFrame = state.frame;
+  const role = $("seed-kind").value;
+  state.marks.push({ x_px: x, y_px: y, ...(role === "vessel" ? {} : {
+    role, branch_group_id: "branch-" + ($("branch-group").value || "1"),
+  }) });
+  renderMarks();
 });
+
+viewer.addEventListener("pointermove", event => {
+  if (draggedMark?.pointerId !== event.pointerId || !canMark() || state.shownFrame !== state.frame) return;
+  const { x, y } = tracePosition(event);
+  const { index, original } = draggedMark;
+  const x_px = Math.min(viewer.width - 1, Math.max(0, original.x_px + x - draggedMark.x));
+  const y_px = Math.min(viewer.height - 1, Math.max(0, original.y_px + y - draggedMark.y));
+  const firstMove = !draggedMark.moved;
+  if (firstMove && x_px === original.x_px && y_px === original.y_px) return;
+  if (firstMove) {
+    rememberMarks();
+    draggedMark.moved = true;
+  }
+  state.marks[index] = { ...original, x_px, y_px };
+  if (firstMove) renderMarks();
+  else loadFrame();
+});
+
+viewer.addEventListener("lostpointercapture", () => { draggedMark = null; });
 
 $("create-case").addEventListener("submit", event => {
   event.preventDefault();
@@ -746,7 +817,8 @@ $("delete-series").addEventListener("click", () => act(async () => {
 $("previous-frame").addEventListener("click", () => setFrame(state.frame - 1));
 $("next-frame").addEventListener("click", () => setFrame(state.frame + 1));
 $("frame").addEventListener("input", event => setFrame(Number(event.target.value)));
-$("reference-frame").addEventListener("click", () => setFrame(state.extraction?.reference_frame_index ?? state.seedFrame));
+$("reference-frame").addEventListener("click", () =>
+  setFrame(tracing() ? traceFrame() : state.extraction?.reference_frame_index ?? state.seedFrame));
 $("precheck").addEventListener("click", () => act(() => startJob(`${seriesPath()}/precheck`, {})));
 $("seed-kind").addEventListener("change", event => { $("branch-group-field").hidden = event.target.value === "vessel"; });
 $("branch-options").addEventListener("toggle", event => {
@@ -755,30 +827,33 @@ $("branch-options").addEventListener("toggle", event => {
   $("branch-group-field").hidden = true;
 });
 $("edit-selection").addEventListener("click", () => {
-  state.editBackup = { marks: state.marks, seedFrame: state.seedFrame, accepted: state.accepted };
-  state.marks = [];
-  state.seedFrame = null;
+  state.editBackup = {
+    marks: state.marks, seedFrame: state.seedFrame, accepted: state.accepted, frame: state.frame,
+  };
+  state.marks = [...state.marks];
   state.accepted = false;
-  render();
-  loadFrame();
+  markHistory = [];
+  if (state.seedFrame !== null) setFrame(state.seedFrame);
+  renderMarks();
 });
 $("cancel-selection").addEventListener("click", () => {
-  Object.assign(state, state.editBackup, { editBackup: null });
-  $("selection-notices").replaceChildren();
-  render();
-  loadFrame();
+  const { frame, ...trace } = state.editBackup;
+  Object.assign(state, trace, { editBackup: null });
+  markHistory = [];
+  draggedMark = null;
+  setFrame(frame);
+  renderMarks();
 });
-for (const id of ["undo", "reset-points"]) {
-  $(id).addEventListener("click", () => {
-    if (id === "undo") state.marks.pop();
-    else state.marks = [];
-    state.accepted = false;
-    if (!state.marks.length) state.seedFrame = null;
-    $("selection-notices").replaceChildren();
-    render();
-    loadFrame();
-  });
-}
+$("undo").addEventListener("click", () => {
+  Object.assign(state, markHistory.pop());
+  renderMarks();
+});
+$("reset-points").addEventListener("click", () => {
+  rememberMarks();
+  state.marks = [];
+  state.seedFrame = null;
+  renderMarks();
+});
 $("confirm-seeds").addEventListener("click", () => act(async () => {
   const selection = await request(`${seriesPath()}/vessel-selection`, json({
     frame_index: state.seedFrame,
@@ -787,7 +862,10 @@ $("confirm-seeds").addEventListener("click", () => act(async () => {
   }));
   state.marks = [...selection.vessel_seeds, ...selection.branch_seeds];
   state.accepted = selection.accepted === true;
-  if (state.accepted) state.editBackup = null;
+  if (state.accepted) {
+    state.editBackup = null;
+    markHistory = [];
+  }
   await refresh(++state.epoch);
   await caseList();
 }, $("selection-notices")));

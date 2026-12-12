@@ -238,9 +238,18 @@ def case_detail(c):
     by_type = {}
     for j in jobs:
         by_type[j["type"]] = j  # last write wins; mock simplicity
-    return {**case_summary(c), "accession_number": c["accession_number"],
-            "series": STATE["uploads"].get(cid, []), "jobs": list(by_type.values()),
-            "active_notices": []}
+    detail = {**case_summary(c), "accession_number": c["accession_number"],
+              "series": STATE["uploads"].get(cid, []), "jobs": list(by_type.values()),
+              "active_notices": []}
+    selection = STATE["selections"].get(cid)
+    if selection:
+        detail["vessel_selection"] = {
+            "series_id": selection["_series_id"],
+            "frame_index": selection["frame_index"],
+            "vessel_seeds": selection["vessel_seeds"],
+            "branch_seeds": selection["branch_seeds"],
+        }
+    return detail
 
 
 @app.get("/api/v1/cases")
