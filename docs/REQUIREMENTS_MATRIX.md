@@ -466,3 +466,19 @@ UC06, UC07 and X02–X04 now include custom graph handles and reference-image in
 | UC04-01/02, X07 | Reference-only interval overlay, gap-safe adjacent-sample endpoints and transformed raster checks at DPR 1/2. | No vessel-wall inference; uncertain arc domains withhold interval image mapping. |
 
 Execution results and the exact commands are recorded in Phase 5 acceptance. Earlier criterion-level evidence and unresolved dependencies remain applicable.
+
+## Phase 6 workstation presentation
+
+The original 70 criteria and 17 scenario dispositions remain unchanged. Phase 6 adds usability evidence rather than new clinical acceptance thresholds. [Execution, screenshots and limits](PHASE_6_ACCEPTANCE.md) · [Design decisions](UI_UX_DESIGN.md)
+
+| Criteria / scope | Added implementation and evidence |
+|---|---|
+| UC01-01/03/04, WF01–02, X07 | Compact case/acquisition identity, unchanged derived_status, visible verbatim quality summary, selected gallery and bounded lazy previews. Workstation paging/ownership and preview 401/403 recovery tests supplement existing case/upload/archive tests; access loss clears retained workspace and thumbnail DOM. |
+| UC02, UC03, X01/X05/X07 | Adjacent tracing controls, explicit Select on Edit and prior-tool recovery on Cancel. Existing source-coordinate, DPR, playback, pointer/history and asynchronous tests retained. |
+| UC04-03/05/07, UC05, WF07 | Exposed graph navigation, optional simultaneous diameter/physiology profiles, shared persistent/hover selection and supplied TIC previous/next controls. No transit interpolation or numerical physiology readout. |
+| UC06-03/04/05, UC07, X02–04 | Compact P/D controls and consistent proposed/simulated region styles. Resize-alignment, exact parameter, evaluation ownership/debounce and simulation comparison tests retained. |
+| UC08–10, X06/X12/X13 | Neutral no_call and authoritative hard-stop/partial/indeterminate messages remain visible. Draft interpretation suppression restored after disclosure reorganization. Existing recovery/scenario replays remain applicable. |
+| UC11, X14/X15 | Accessible review/export, secondary ledger/precision controls, unchanged artifact bytes and test-only separation. Full-precision inspection and two-decimal caption assertions reflect the explicitly approved display policy. |
+| Usability/accessibility | 1280×720, 1366×768, 1920×1080 and constrained 760×900 cases; keyboard/escape, core contrast/targets, no horizontal overflow and trace/graph workflows. Human clinical usability remains unverified. |
+
+The acceptance report distinguishes actual runs from source review and external limitations. CI-08/18 and UC06-01 remain open; no visual redesign resolves them.

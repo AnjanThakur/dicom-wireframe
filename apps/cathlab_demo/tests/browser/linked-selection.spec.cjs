@@ -17,13 +17,16 @@ async function shot(page, name) {
 test('image inspection persists across graph tabs, hover and frames without mutations', async ({ page }) => {
   const m = await setup(page); await m.open(); await m.analyze();
   const mutations = m.hits.filter(hit => hit.method === 'POST').length;
+  // The owner-approved compact display is covered separately. This regression
+  // continues to verify the exact supplied values through the full-precision view.
+  await page.locator('#result-details summary').click();
+  await page.locator('#display-precision').selectOption('full');
   await page.locator('[data-viewer-tool="inspect"]').click();
   await imageClick(page, 90);
   await expect(page.locator('#linked-fields')).toContainText('Centerline sample 90');
   await expect(page.locator('#linked-fields')).toContainText(String(geometry.diameter_mm[90]));
   await expect.poll(() => page.locator('#cine-chart').evaluate(el => el.layout.shapes.some(shape => shape.name === 'linked-position'))).toBe(true);
   await shot(page, 'image-to-graph');
-  await page.locator('#result-details summary').click();
   await page.locator('[data-view="diameter"]').click();
   const chart = page.locator('#cine-chart');
   await expect(chart.locator('.g-ytitle')).toHaveText('Vessel diameter (mm)');

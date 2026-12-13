@@ -2,6 +2,8 @@
 
 Audit date: 2026-12-10 (Asia/Calcutta). Baseline commit: `60a5aa322bc1af243514706a3e760b5e785d7ace`. Repository: `https://github.com/AnjanThakur/dicom-wireframe.git`. The discovery findings below describe the audit baseline. Current evidence through Batch 1E is in [Phase 1 acceptance](PHASE_1_ACCEPTANCE.md).
 
+Current implementation: Phases 2–5 were provisionally accepted; Phase 5 is checkpointed locally in `eb378de` after a clean 166-test rerun. Phase 6 adds the workstation presentation, acquisition previews, shared companion diameter profile, TIC stepping and owner-approved measurement display. [Phase 6 evidence](PHASE_6_ACCEPTANCE.md) and [design rationale](UI_UX_DESIGN.md). The historical source inventory below is not the current file/test count. Frozen contracts and original resources remain unchanged; real backend and clinical deployment approval remain separate.
+
 ## Objective and ownership
 
 Build a compact, predictable coronary angiography workstation for cardiologists. The intended journey is case creation, API DICOM upload, acquisition review, cine browsing, ordered vessel/branch seeds, Stage A extraction, Stage B physiology, linked image/graph inspection, landing evaluation, virtual simulation, provenance and JSON report export. Eventual clinical use depends on the responsible team's validation and deployment approval.

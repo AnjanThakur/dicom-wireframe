@@ -1,6 +1,6 @@
 # Progress and verification
 
-Updated 2026-12-13 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514706a3e760b5e785d7ace`, branch `main`. The audit sections below are historical. Phase 3 is checkpointed locally in `9b1b683`; Phase 4 in `8856931`. Phase 5 is in the working tree for review. The frozen API, fixtures, original resources and improved mock are unchanged.
+Updated 2026-12-13 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514706a3e760b5e785d7ace`, branch `main`. The audit sections below are historical. Phase 3 is checkpointed locally in `9b1b683`; Phase 4 in `8856931`; Phase 5 in `eb378de`. Phase 6 is implemented in the working tree for review. The frozen API, fixtures, original resources and improved mock are unchanged.
 
 ## Phase tracker
 
@@ -12,8 +12,8 @@ Updated 2026-12-13 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514
 | 2 Professional viewer | Provisionally accepted | Bounded playback, shared source transform, display controls and expanded viewer. |
 | 3 Vessel interaction | Provisionally accepted | Individual edits, bounded history, transformed drag and accepted-state ownership. |
 | 4 Linked visualization | Provisionally accepted | Clean 156-test rerun and local checkpoint `8856931`. |
-| 5 Stent interaction | Implemented for review | 166 distinct tests passed; direct interval handles, exact evaluation identity and reference-region overlay. |
-| 6 UI/UX improvements | Not started | Verified behavior and wireframe availability |
+| 5 Stent interaction | Provisionally accepted | Clean 166-test rerun and local checkpoint `eb378de`. |
+| 6 UI/UX improvements | Implemented for review | 180 tests passed; workstation shell, adjacent editing, acquisition previews, shared companion profile, TIC stepping and approved measurement display. |
 | 7 Architecture/performance | Not started | Small module seams begin in Phase 1; broader extraction later |
 | 8 Full acceptance/regression | Not started | Browser tests start in Phase 1; complete scenario evidence still pending |
 | 9 Real backend integration | Blocked by missing external service | Staging gateway/API/SSO and approved inputs |
@@ -336,5 +336,13 @@ All 148 existing tests have passing evidence. The eight new Phase 4 tests compri
 Before implementation all 156 tests passed in a clean consolidated run. Phase 4 was checkpointed locally as `8856931`. Phase 5 adds graph boundary controls, synchronous release evaluation state, exact reset, and proposed-versus-simulated reference-frame overlays.
 
 The full browser run passed 114 tests in 7.7 minutes. A subsequent eight-case interval run passed and adds one distinct reselection/raster cleanup case; seven are repeats. Node passed 38 tests and Python passed 13, giving 166 distinct passing tests (115 browser, 38 Node, 13 Python). The Phase 4 prerequisite had all 156 tests pass before changes. Static validation, official HTTP smoke, all 16 JS routes and the served contract byte comparison passed. Package diff is empty and original ZIP/PDF hashes are unchanged. Phase 6 was not started.
+
+## Phase 6 professional workstation
+
+The owner provisionally accepted Phase 5. Before source changes the complete 166-test suite passed cleanly (115 browser in 10.4 minutes, 38 Node, 13 Python); Phase 5 was checkpointed locally as `eb378de`, without pushing. Phase 6 adds a compact case/acquisition shell, six capability-based presentation stages, bounded lazy previews, nearby tracing controls, exposed graph navigation, a shared companion diameter profile, TIC sample stepping, compact planning and owner-approved mm 2 / pixel 1 measurement display with a full-precision option. API messages, server status, exact parameters and report bytes retain their existing semantics.
+
+The final complete Chromium run passed 126 tests in 6.0 minutes with two test-file workers. Node passed 41 and Python passed 13: **180 total**, including all 166 previous tests and fourteen new checks (eleven browser, three helpers). Owned thumbnail 401/403 replays also verify access-loss cleanup without duplicate submissions. Pixel/ownership assertions were retained. The exact-value inspection test selects Full precision; one simulation caption assertion reflects the approved two-decimal display. Static/HTTP and served-asset checks passed. Original resources and the entire bundled package remain unchanged. The interactive browser inspection later timed out; no completed human clinical usability review is claimed.
+
+[Design rationale](UI_UX_DESIGN.md) · [Acceptance, matching screenshots, commands, manual review and limitations](PHASE_6_ACCEPTANCE.md). Phase 7 remains pending user direction. Real-backend integration and clinical/deployment approval are separate.
 
 [Acceptance report and manual review](PHASE_5_ACCEPTANCE.md)

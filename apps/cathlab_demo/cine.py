@@ -25,6 +25,9 @@ REVIEW_FILES = {
     "annotation-editing.mjs": "text/javascript", "annotation-pointer.mjs": "text/javascript",
     "linked-selection.mjs": "text/javascript",
     "interval-overlay.mjs": "text/javascript", "interval-interaction.mjs": "text/javascript",
+    "workstation.mjs": "text/javascript", "acquisition-gallery.mjs": "text/javascript",
+    "companion-chart.mjs": "text/javascript",
+    "workstation.css": "text/css",
     "job-poller.mjs": "text/javascript", "cine.js": "text/javascript", "cine.css": "text/css", "styles.css": "text/css",
 }
 

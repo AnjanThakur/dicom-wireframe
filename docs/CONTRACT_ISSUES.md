@@ -150,3 +150,7 @@ The linked position uses verified extraction series identity and its source geom
 ## Phase 5 interval boundary
 
 Direct handles edit geometric parameters only. The server owns focal clearance, residual and envelope interpretation. UC06-01, CI-14 and lineage CI-08/18 remain open. Display endpoint interpolation is limited to verified adjacent centerline samples. It never fills clinical measurement gaps. The original API, mock and fixtures remain intact.
+
+## Phase 6 presentation boundary
+
+The workstation stage strip describes available presentation tasks; it does not replace server derived_status or create new clinical states. Gallery previews use public frame endpoints and verified extraction references (otherwise explicit frame 0). They establish no acquisition quality or job/artifact lineage. The companion plot reuses supplied diameter and the existing shared spatial state; TIC stepping uses supplied samples only. The owner approved mm 2 / pixel 1 decimal presentation, with an operator full-precision option; requests and reports remain exact. CI-08, CI-13–15, CI-17–23, CI-25–28 and UC06-01 retain their existing dispositions. No frozen contract, fixture, original resource or improved mock changed. Phase 6 cannot establish clinical usability validation or backend integration readiness.

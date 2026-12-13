@@ -227,7 +227,8 @@ test('UC07 S13 replays Stage V and compares two returned parameter sets with per
     await expect.poll(() => plot(page).evaluate(el => el.layout.shapes[0].x0)).toBe(record.params.proximal_arc_mm);
     await page.locator('#plan-stent').click();
   }
-  await expect(page.locator('#simulations')).toContainText('Ø 3.5 mm');
+  // Owner-approved compact display uses two decimal places; parameter checks above remain exact.
+  await expect(page.locator('#simulations')).toContainText('Ø 3.50 mm');
   await expect(page.locator('#case-workspace')).not.toContainText(/Post-stent|recommended diameter|mmHg/i);
   await screenshot(page, 'simulation');
 });

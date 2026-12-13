@@ -121,6 +121,7 @@ export function attachViewer({ canvas, surface, pane, dialog, controls, onDispla
 
   return {
     get mode() { return mode; },
+    setMode(next) { if (["select", "inspect", "pan", "zoom"].includes(next)) setMode(next); },
     sourcePoint(clientX, clientY) {
       if (!["select", "inspect"].includes(mode)) return null;
       const size = metrics();

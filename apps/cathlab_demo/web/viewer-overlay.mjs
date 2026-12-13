@@ -6,13 +6,16 @@ function dot(ink, x, y, color, radius) {
   ink.arc(x, y, radius, 0, 2 * Math.PI);
   ink.fillStyle = color;
   ink.fill();
+  ink.strokeStyle = '#203544';
+  ink.lineWidth = 1;
+  ink.stroke();
 }
 
 function label(ink, text, x, y, font, fill, stroke) {
   ink.font = font;
   ink.fillStyle = fill;
   ink.strokeStyle = stroke;
-  ink.lineWidth = 1;
+  ink.lineWidth = 3;
   ink.strokeText(text, x, y);
   ink.fillText(text, x, y);
 }
@@ -34,16 +37,26 @@ export function paintOverlay(ink, { width, height, geometry, marks, accepted, ho
   const landmarks = landmarksAtPixels(geometry, width, height);
   landmarks.forEach(({ point }, index) => {
     dot(ink, point.x_px, point.y_px, "#ffd58a", 4);
-    label(ink, String(index + 1), point.x_px + 6, point.y_px - 4, "bold 10px Segoe UI, sans-serif", "#fff4d9", "#172f3d");
+    label(ink, String(index + 1), point.x_px + 10, point.y_px + (index % 2 ? 14 : -7), "bold 10px Segoe UI, sans-serif", "#fff4d9", "#172f3d");
   });
   const arc = geometry?.arc_length_mm;
   if (hoveredArc !== null && validAxis(arc) && arc.length === geometry.centerline_px?.length) {
     const point = geometry.centerline_px[arc.findIndex(value => value >= hoveredArc)];
-    if (pixelPoint(point, width, height)) dot(ink, point.x_px, point.y_px, "#fff2a7", 5);
+    if (pixelPoint(point, width, height)) {
+      dot(ink, point.x_px, point.y_px, "#fff2a7", 5);
+      ink.beginPath();
+      ink.moveTo(point.x_px, point.y_px - 9); ink.lineTo(point.x_px + 9, point.y_px);
+      ink.lineTo(point.x_px, point.y_px + 9); ink.lineTo(point.x_px - 9, point.y_px); ink.closePath();
+      ink.strokeStyle = '#ffffff'; ink.lineWidth = 4; ink.stroke();
+      ink.strokeStyle = '#125891'; ink.lineWidth = 2; ink.stroke();
+    }
   }
   let vesselNumber = 0;
   for (const marker of marks) {
     if (selected === pointKey(marker)) {
+      ink.beginPath();
+      ink.arc(marker.x_px, marker.y_px, 8.5, 0, 2 * Math.PI);
+      ink.strokeStyle = '#ffffff'; ink.lineWidth = 2; ink.stroke();
       ink.beginPath();
       ink.arc(marker.x_px, marker.y_px, 7, 0, 2 * Math.PI);
       ink.strokeStyle = "#125891";

@@ -1,6 +1,6 @@
 # Implementation plan
 
-The initial audit baseline was `60a5aa322bc1af243514706a3e760b5e785d7ace` on 2026-12-10. The owner conditionally accepted Phase 1 synthetic behavior and provisionally accepted Phases 2–4. Phase 4 has a clean 156-test checkpoint in `8856931`. Phase 5 interval interaction is implemented for review; Phase 6 remains pending. [Phase 5 acceptance](PHASE_5_ACCEPTANCE.md)
+The initial audit baseline was `60a5aa322bc1af243514706a3e760b5e785d7ace` on 2026-12-10. The owner conditionally accepted Phase 1 synthetic behavior and provisionally accepted Phases 2–5. Phase 5 has a clean 166-test checkpoint in `eb378de`. Phase 6 workstation UI/UX is implemented for review with verification recorded separately; Phase 7 remains pending. [Phase 6 acceptance](PHASE_6_ACCEPTANCE.md)
 
 ## Proposed first development phase: mandatory compliance
 
@@ -86,4 +86,6 @@ Phase 3 separates accepted selection, draft, drag preview, focus and bounded his
 
 Phase 3 was provisionally accepted and checkpointed as `9b1b683`. Phase 4 adds the shared spatial selection and read-only inspection. Nearest-sample mapping, conservative ambiguity rejection, persistent graph interaction and supplied TIC fractions are documented in Phase 4 acceptance. Phase 5 was subsequently approved and implemented as described below.
 
-Phase 4 was provisionally accepted after a clean 156-test rerun and checkpointed as `8856931`. Phase 5 adds graph boundary controls, separate evaluation identity and the reference-frame region overlay. Phase 6 remains pending owner review.
+Phase 4 was provisionally accepted after a clean 156-test rerun and checkpointed as `8856931`. Phase 5 added graph boundary controls, separate evaluation identity and the reference-frame region overlay. Phase 6 was subsequently approved as described below.
+
+Phase 5 was provisionally accepted and checkpointed as `eb378de`. Phase 6 retains the existing API and interaction architecture and adds small presentation seams: bounded acquisition previews, a shared-state companion diameter plot, formatting helpers and scoped workstation CSS. Current case/acquisition identity, six presentation stages, adjacent annotation controls, exposed graph navigation, TIC stepping and compact planning prioritize correctness and operational efficiency. Owner approved mm 2 / pixel 1 display precision with a full-precision option. Frozen resources, medical calculations and acquisition lineage semantics are unchanged. See the design/acceptance documents for actual checks and limitations. Do not start Phase 7 until directed.

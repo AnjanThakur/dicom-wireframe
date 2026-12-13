@@ -6,6 +6,7 @@
   <title>CathLab | Cine Physiology</title>
   <link rel="stylesheet" href="/assets/styles.css">
   <link rel="stylesheet" href="/assets/cine.css">
+  <link rel="stylesheet" href="/assets/workstation.css">
   <script src="/assets/plotly.js" defer></script>
   <script src="/assets/cine.js" type="module"></script>
 </head>
@@ -13,7 +14,7 @@
   <header class="topbar">
     <div class="brand">
       <svg viewBox="0 0 36 36" aria-hidden="true"><rect x="1" y="1" width="34" height="34" rx="9"/><path d="M8 19h5l3-8 5 14 3-6h4"/></svg>
-      <strong>CathLab</strong>
+      <strong>Cine Physiology</strong><span id="header-identity"></span>
     </div>
     <div class="header-actions">
       <span class="research" id="workspace-mode" hidden>Research demo</span>
@@ -41,20 +42,30 @@
     <div id="background-notices" class="notices" role="status"></div>
       <div class="case-workspace" id="case-workspace" hidden>
         <section class="studybar" aria-labelledby="case-title">
-          <div class="study-copy"><h1 id="case-title"></h1><p id="case-status"></p><p id="derived-status"></p></div>
+          <div class="study-copy"><h1 id="case-title"></h1><p id="case-status"></p><p id="derived-status"></p><span id="acquisition-identity"></span></div>
           <div class="actions">
             <label class="button secondary" for="upload">Upload angiogram</label>
             <input type="file" id="upload" hidden aria-describedby="upload-notices">
             <div id="upload-notices" class="notices" role="status"></div>
           </div>
         </section>
+        <nav id="workflow" class="workflow" aria-label="Clinical workflow"><button type="button" id="stage-case" data-stage="case" aria-describedby="workflow-help"><b>1</b> Case / acquisition<small></small></button><button type="button" id="stage-trace" data-stage="trace" aria-describedby="workflow-help"><b>2</b> Trace<small></small></button><button type="button" id="stage-extraction" data-stage="extraction" aria-describedby="workflow-help"><b>3</b> Extraction<small></small></button><button type="button" id="stage-physiology" data-stage="physiology" aria-describedby="workflow-help"><b>4</b> Physiology<small></small></button><button type="button" id="stage-planning" data-stage="planning" aria-describedby="workflow-help"><b>5</b> Planning<small></small></button><button type="button" id="stage-review" data-stage="review" aria-describedby="workflow-help"><b>6</b> Review / export<small></small></button></nav><p id="workflow-help" class="workflow-help" role="status"></p>
         <div class="cine-grid">
-          <div class="cine-column">
+<aside id="acquisition-panel" class="card acquisition-panel" aria-label="Acquisitions"><h2>Acquisitions</h2><label for="series" id="series-picker" hidden>Series<select id="series"></select></label><p class="hint" id="series-meta"></p><p id="gallery-caption" class="hint"></p><div id="acquisition-gallery"></div><div class="actions"><button id="gallery-previous" class="secondary small" type="button">Previous</button><button id="gallery-next" class="secondary small" type="button">Next</button></div>                <details id="image-details" class="user-details" hidden>
+                  <summary>Image details</summary>
+                  <p class="hint" id="acquisition-metadata"></p>
+                  <button type="button" class="secondary small" id="delete-series" hidden>Remove series</button>
+                </details>                <details id="result-details" class="user-details" hidden>
+                  <summary>More results</summary><label for="display-precision">Measurement display<select id="display-precision"><option value="compact">Compact · mm 2 / px 1</option><option value="full">Full precision</option></select></label>
+
+
+                <label class="check companion-toggle"><input id="dual-profile" type="checkbox"> Show diameter alongside</label></details></aside>
+          <div class="cine-column" id="image-column">
             <section class="card" aria-labelledby="cine-title">
               <div class="card-heading">
                 <h2 id="cine-title">Angiogram</h2>
                 <div class="actions">
-                  <label for="series" id="series-picker" hidden>Series<select id="series"></select></label>
+
                   <button type="button" class="secondary small" id="edit-selection" hidden>Edit trace</button>
                 </div>
               </div>
@@ -111,13 +122,12 @@
                 <details id="landmark-key" hidden><summary>Landmarks</summary><ol></ol></details>
                 <div id="precheck-notices" class="notices"></div>
                 <div id="acquisition-notices" class="notices" role="status"></div>
-                <details id="image-details" class="user-details" hidden>
-                  <summary>Image details</summary>
-                  <p class="hint" id="series-meta"></p>
-                  <button type="button" class="secondary small" id="delete-series" hidden>Remove series</button>
-                </details>
+
               </div>
             </section>
+
+          </div>
+          <div class="cine-column" id="analysis-column">
             <section class="card" id="trace-panel" aria-labelledby="trace-title" hidden>
               <div class="card-heading"><h2 id="trace-title">Trace vessel</h2><span class="chip" id="point-count"></span></div>
               <div class="card-content">
@@ -154,9 +164,7 @@
                 <div id="selection-notices" class="notices" role="status"></div>
               </div>
             </section>
-          </div>
-          <div class="cine-column">
-            <section class="card" aria-labelledby="result-title">
+            <section class="card" id="analysis-panel" aria-labelledby="result-title">
               <div class="card-heading"><h2 id="result-title">Results</h2><span class="chip" id="result-label" hidden></span></div>
               <div class="card-content">
                 <div class="result-action" id="result-action">
@@ -170,18 +178,29 @@
                 </div>
                 <div id="analysis-action-notices" class="notices" role="status"></div>
                 <button id="recheck-analysis" class="secondary small" type="button" hidden>Check analysis status</button>
-                <div id="jobs" class="job-list" aria-live="polite"></div>
+                <div id="jobs" class="job-list" aria-live="polite" aria-label="Job status and clinical notices"></div>
+                  <div class="actions plot-tabs" aria-label="Chart view">
+                    <button type="button" class="secondary small" data-view="results" aria-pressed="true">Physiology</button>
+                    <button type="button" class="secondary small" data-view="diameter" aria-pressed="false">Diameter</button>
+                    <button type="button" class="secondary small" data-view="transit" aria-pressed="false">Contrast over time</button>
+                  </div>
                 <label for="transit-sample" id="transit-field" hidden>Sample<select id="transit-sample"></select></label>
+                <div id="transit-navigation" class="actions" hidden><button id="sample-previous" class="secondary small" type="button">Previous sample</button><button id="sample-next" class="secondary small" type="button">Next sample</button></div>
                 <div id="chart-stage" class="chart-stage">
                   <div id="cine-chart" aria-label="Vessel profile chart" hidden></div>
                   <button type="button" class="interval-handle" data-boundary="proximal_arc_mm" hidden>P</button>
                   <button type="button" class="interval-handle" data-boundary="distal_arc_mm" hidden>D</button>
                 </div>
+                <section id="companion-panel" aria-label="Linked diameter profile" hidden><h3>Diameter · linked position</h3><div id="diameter-chart" aria-label="Companion diameter chart" hidden></div></section>
                 <p id="interval-overlay-label" class="hint" hidden></p>
                 <div id="transit-meta" class="transit-meta" hidden></div>
                 <p class="hint" id="plot-note" hidden></p>
                 <p class="hint" id="plot-position" hidden></p>
                 <p class="hint" id="no-call" hidden>No confident classification</p>
+                  <div class="result-meta" id="result-meta" hidden>
+                    <div><strong>Residual pattern</strong><p id="residual"></p></div>
+                    <div><strong>Expansion envelope</strong><p id="envelope"></p></div>
+                  </div>
                 <div class="actions" id="result-tools" hidden>
                   <button type="button" class="primary" id="plan-stent" aria-expanded="false" aria-controls="stent-card">Plan stent</button>
                   <button type="button" class="secondary" id="report">Download report</button>
@@ -195,27 +214,16 @@
                   <p class="hint">The service supplies these audit identifiers. Acquisition lineage cannot be independently verified.</p>
                   <dl id="ledger" class="ledger" hidden></dl>
                 </section>
-                <details id="result-details" class="user-details" hidden>
-                  <summary>More results</summary>
-                  <div class="actions plot-tabs" aria-label="Chart view">
-                    <button type="button" class="secondary small" data-view="results" aria-pressed="true">Pressure loss</button>
-                    <button type="button" class="secondary small" data-view="diameter" aria-pressed="false">Diameter</button>
-                    <button type="button" class="secondary small" data-view="transit" aria-pressed="false">Contrast over time</button>
-                  </div>
-                  <div class="result-meta" id="result-meta" hidden>
-                    <div><strong>Residual pattern</strong><p id="residual"></p></div>
-                    <div><strong>Expansion envelope</strong><p id="envelope"></p></div>
-                  </div>
-                </details>
+
               </div>
             </section>
             <section class="card" id="stent-card" aria-labelledby="landing-title" hidden>
-              <div class="card-heading"><h2 id="landing-title">Stent plan</h2><span class="chip" id="interval-caption"></span></div>
+              <div class="card-heading"><h2 id="landing-title">Landing / simulation</h2><span class="chip" id="interval-caption"></span></div>
               <div class="card-content" id="stent-panel">
                 <div class="landing">
-                  <label for="proximal">Stent start <output id="proximal-value" for="proximal"></output></label>
+                  <label for="proximal">Proximal (P) <output id="proximal-value" for="proximal"></output></label>
                   <input type="range" id="proximal" min="0" step="any">
-                  <label for="distal">Stent end <output id="distal-value" for="distal"></output></label>
+                  <label for="distal">Distal (D) <output id="distal-value" for="distal"></output></label>
                   <input type="range" id="distal" step="any">
                 </div>
                 <p id="landing-clearance" class="hint" hidden></p>

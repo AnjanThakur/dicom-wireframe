@@ -12,6 +12,9 @@ import { attachAnnotationPointer } from './annotation-pointer.mjs';
 import { atArc, createLinkedSelection, fractionArc, fromImage, vesselSamples } from './linked-selection.mjs';
 import { attachIntervalHandles } from './interval-interaction.mjs';
 import { paintInterval } from './interval-overlay.mjs';
+import { displayMeasurement, workflowStages } from './workstation.mjs';
+import { createAcquisitionGallery } from './acquisition-gallery.mjs';
+import { createCompanionChart } from './companion-chart.mjs';
 const $ = id => document.getElementById(id);
 const titles = { precheck: "Image check", stage_a: "Preparing the vessel", stage_b: "Analysis", stage_v: "Simulation" };
 const inaccessibleCases = new Set();
@@ -59,6 +62,7 @@ const viewerEvents = new AbortController();
 const annotations = createAnnotationEditor();
 const linked = createLinkedSelection();
 let editReturnFrame = null;
+let editReturnTool = null;
 let pendingSelection = null;
 let cancelAnnotationGesture = () => {};
 const playback = createPlayback({ advance: index => setFrame(index, true), onChange: renderFrameControls });
@@ -126,6 +130,10 @@ const poller = createJobPoller({ request: (...args) => request(...args),
   },
 });
 function invalidateOperations() {
+  gallery.clear();
+  companion.clear();
+  $("header-identity").textContent = '';
+  presentationStage = null;
   boundaryHandles?.cancel();
   pendingEvaluation = null;
   linked.clear();
@@ -133,6 +141,7 @@ function invalidateOperations() {
   annotations.cancel();
   pendingSelection = null;
   editReturnFrame = null;
+  editReturnTool = null;
   poller.stop();
   session.invalidate();
   for (const scope of backgroundNotices.keys()) if (scope !== "health") backgroundNotices.delete(scope);
@@ -180,6 +189,52 @@ const tracing = () => checked() && (!hasTrace() || Boolean(annotations.draft));
 const isHardStop = job => job?.status === "Failed" && job.reasons.some(reason => reason.severity === "hard_stop"
   || reason.code === "PERSIST.STARTUP_HASH_MISMATCH");
 const request = createApiClient(session, authenticationRequired);
+let presentationStage = null;
+const measure = (value, kind = 'mm') => displayMeasurement(value, kind, $("display-precision").value === 'full');
+const gallery = createAcquisitionGallery({ element: $("acquisition-gallery"), previous: $("gallery-previous"),
+  next: $("gallery-next"), caption: $("gallery-caption"), owns: context => session.owns(context),
+  onError: (error, context) => {
+    if (session.owns(context) && [401, 403].includes(error.status)) {
+      void recover(error).catch(caught => { if (session.owns(context)) backgroundFailure('preview', caught); });
+    }
+  },
+  load: (series, context) => request(`/cases/${encodeURIComponent(context.caseId)}/series/${encodeURIComponent(series.series_id)}/frames/${series.preview_frame}`, {}, '/api/v1', 'image'),
+  select: id => {
+    if (id === state.series?.series_id) return;
+    $("series").value = id;
+    $("series").dispatchEvent(new Event('change'));
+  },
+});
+const companion = createCompanionChart($("diameter-chart"), {
+  owns: context => session.owns(context),
+  onArc: (arc, persistent) => {
+    if (tracing() || boundaryHandles?.dragging || !state.extraction) return;
+    if (arc === null) { linked.preview(null); updateLinked(); }
+    else chooseLinked(arc, persistent);
+  },
+});
+const wideProfiles = matchMedia('(min-width: 1600px)');
+$("dual-profile").checked = wideProfiles.matches;
+let profilePreference = false;
+wideProfiles.addEventListener('change', () => {
+  if (!profilePreference) $("dual-profile").checked = wideProfiles.matches;
+  updateLinked();
+}, { signal: viewerEvents.signal });
+$("dual-profile").addEventListener('change', () => { profilePreference = true; updateLinked(); });
+$("display-precision").addEventListener('change', () => { renderLanding(); updateLinked(); renderWorkstation(); schedulePlot(); });
+for (const button of document.querySelectorAll('#viewer-toolbar button')) {
+  if (!button.title) button.title = button.getAttribute('aria-label') || button.textContent.trim();
+}
+document.addEventListener('pointerdown', event => {
+  if ($("case-menu").open && !$("case-menu").contains(event.target)) $("case-menu").open = false;
+}, { signal: viewerEvents.signal });
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && $("case-menu").open) {
+    $("case-menu").open = false;
+    $("case-menu").querySelector('summary').focus();
+    event.preventDefault();
+  }
+}, { signal: viewerEvents.signal });
 
 function authenticationRequired(error) {
   if (disposed) return;
@@ -402,6 +457,7 @@ async function refreshCaseBadge(context) {
 const formatStatus = status => typeof status === "string" ? status.replaceAll("_", " ") : "";
 
 function clearOutputs() {
+  companion.clear();
   boundaryHandles?.cancel();
   initialInterval = evaluatedInterval = pendingEvaluation = null;
   intervalStatus = "";
@@ -816,7 +872,12 @@ function render() {
   $("system-message").hidden = !pollingInterrupted && (state.compute || (!serviceNotice && backgroundNotices.has("health")));
   $("system-message").textContent = pollingInterrupted ? [pollingNotice, "Connection interrupted. Checking job status again automatically."].filter(Boolean).join(" ") : serviceNotice || "Analysis service temporarily unavailable.";
   $("case-workspace").hidden = !state.case;
-  if (!state.case) return;
+  if (!state.case) {
+    $("header-identity").textContent = '';
+    gallery.clear();
+    companion.clear();
+    return;
+  }
   const { case: record, series, extraction, results } = state;
   $("case-title").textContent = record.label;
   $("case-status").textContent = record.archived ? "Archived" : "";
@@ -828,7 +889,7 @@ function render() {
   $("series").replaceChildren(...record.series.map(s => new Option(s.series_id, s.series_id)));
   $("series").value = series?.series_id || "";
   $("series").disabled = !record.series.length;
-  $("series-picker").hidden = record.series.length < 2;
+  $("series-picker").hidden = !record.series.length;
   $("upload").disabled = conflicts.has("upload") || !writable();
   $("delete-series").hidden = !series || Boolean(state.jobs.length) || record.archived;
   $("delete-series").disabled = conflicts.has("delete-series") || !writable();
@@ -882,7 +943,52 @@ function render() {
   renderResults();
   renderLanding();
   updateLinked();
+  renderWorkstation();
 }
+
+function renderWorkstation() {
+  if (!state.case) return;
+  $("header-identity").textContent = `${state.case.label} · ${state.series?.series_id || 'No acquisition'}`;
+  $("acquisition-identity").textContent = state.series ? `Acquisition ${state.series.series_id} · analysis v${state.case.analysis_version}` : 'No acquisition';
+  const spacing = state.series?.pixel_spacing_mm;
+  $("acquisition-metadata").textContent = [Array.isArray(spacing) && spacing.length === 2
+    && spacing.every(Number.isFinite) ? `Pixel spacing · ${spacing.map(value => measure(value)).join(' × ')} mm/px` : '',
+    state.series?.uploaded_at ? `Uploaded · ${state.series.uploaded_at}` : ''].filter(Boolean).join(' / ');
+  const canUse = id => !$(id).hidden && !$(id).disabled;
+  const stages = workflowStages({ series: state.series, checked: checked(), trace: hasTrace(), drafting: tracing(),
+    extraction: state.extraction && !tracing(), physiology: state.results && !tracing(), planning: landingAvailable() && !tracing(), review: auditAvailable(), archived: state.case.archived });
+  stages[1].available = tracing() || canUse('edit-selection');
+  stages[2].available = !tracing() && (Boolean(state.extraction) || canUse('run-extraction') || Boolean(active('stage_a')));
+  const fallback = tracing() ? 'trace' : state.planOpen ? 'planning' : eligible() || active('stage_b') ? 'physiology' : state.extraction ? 'extraction' : 'case';
+  const currentStage = stages.find(stage => stage.id === presentationStage)?.available ? presentationStage : fallback;
+  for (const stage of stages) {
+    const button = $("stage-" + stage.id);
+    button.disabled = !stage.available;
+    button.title = stage.available ? `Open ${stage.id} workspace` : stage.reason;
+    button.dataset.complete = String(stage.complete);
+    button.setAttribute('aria-current', stage.id === currentStage ? 'step' : 'false');
+    button.querySelector('small').textContent = !stage.available ? 'Unavailable' : stage.complete ? 'Available · complete' : stage.id === currentStage ? 'Current' : 'Available';
+  }
+  const help = tracing() ? $("trace-guide").textContent : state.planOpen ? 'Edit proposed P/D boundaries. Release to evaluate; simulations retain their submitted interval.'
+    : !$("plot-empty").hidden && !$("result-action").hidden ? $("plot-empty").textContent : 'Inspect the reference image or a vessel profile. Review and export are available for the current analysis.';
+  if ($("workflow-help").textContent !== help) $("workflow-help").textContent = help;
+  gallery.render(state.case, state.series?.series_id, session.capture(),
+    state.extraction ? { series_id: state.extraction.series_id, frame: state.extraction.reference_frame_index } : null);
+}
+
+for (const button of document.querySelectorAll('[data-stage]')) button.addEventListener('click', () => {
+  const stage = button.dataset.stage;
+  if (stage === 'trace' && !tracing() && !$("edit-selection").hidden) $("edit-selection").click();
+  if (stage === 'extraction' && state.extraction) { state.view = 'diameter'; renderResults(); }
+  if (stage === 'physiology') { state.view = 'results'; renderResults(); }
+  if (stage === 'planning' && !state.planOpen) $("plan-stent").click();
+  presentationStage = stage;
+  renderWorkstation();
+  const target = stage === 'case' ? $("series") : stage === 'trace' ? $("confirm-seeds")
+    : stage === 'planning' ? $("proximal") : stage === 'review' ? $("provenance")
+    : stage === 'extraction' && !state.extraction ? $("run-extraction") : state.results ? chart : $("run-analysis");
+  if (!target.hidden && !target.disabled) { target.setAttribute('tabindex', target.tabIndex < 0 ? '-1' : String(target.tabIndex)); target.focus({ preventScroll: true }); target.scrollIntoView({ block: 'nearest' }); }
+});
 
 function linkedSamples() {
   if (!chainKnown() || tracing() || !state.extraction) return [];
@@ -917,12 +1023,12 @@ function updateLinked() {
   panel.hidden = !value;
   $("plot-position").hidden = !value || state.view === "transit";
   if (value) {
-    $("plot-position").textContent = `${value.arc.toFixed(1)} mm along vessel`;
+    $("plot-position").textContent = `${measure(value.arc)} mm along vessel`;
     const geometry = state.extraction.vessel_geometry_display;
     const diameter = geometry.diameter_mm?.length === geometry.arc_length_mm.length ? geometry.diameter_mm[value.index] : null;
-    const fields = [`Centerline sample ${value.index} · ${value.arc} mm`,
-      `Image position · ${value.x_px}, ${value.y_px} px`,
-      Number.isFinite(diameter) ? `Supplied diameter · ${diameter} mm` : "Diameter unavailable"];
+    const fields = [`Centerline sample ${value.index} · ${measure(value.arc)} mm`,
+      `Image position · ${measure(value.x_px, 'px')}, ${measure(value.y_px, 'px')} px`,
+      Number.isFinite(diameter) ? `Supplied diameter · ${measure(diameter)} mm` : "Diameter unavailable"];
     if (value.landmark) fields.push(`${value.landmark.kind} · ${value.landmark.landmark_id}`);
     const tic = value.tic || state.extraction.transit_display?.samples?.find(item =>
       atArc(linkedSamples(), fractionArc(geometry.arc_length_mm, item.arc_fraction))?.index === value.index);
@@ -934,6 +1040,12 @@ function updateLinked() {
     $("linked-fields").replaceChildren(...fields.map(text => { const p = document.createElement("p"); p.textContent = text; return p; }));
   }
   if (shownImage) drawFrame(shownImage);
+  const companionVisible = $("dual-profile").checked && state.view === 'results' && eligible() && !tracing();
+  $("companion-panel").hidden = !companionVisible;
+  companion.sync({ visible: companionVisible, geometry: state.extraction?.vessel_geometry_display, context: session.capture(),
+    interval: intervalGeometryCompatible() && (state.planOpen || !state.simulatedId) ? state.interval : null,
+    simulated: intervalGeometryCompatible() ? state.simulations.find(item => item.virtual_stent_id === state.simulatedId)?.params : null,
+    position: value, persistent: linked.persistent === value, full: $("display-precision").value === 'full' });
   if (chartRendering || chart.hidden || !chart.layout || !window.Plotly) return;
   const shapes = (chart.layout.shapes || []).filter(shape => shape.name !== "linked-position");
   const intervalShape = shapes.find(shape => shape.type === "rect" && shape.name !== "simulated-interval");
@@ -982,13 +1094,16 @@ function renderResults(replot = true) {
   $("residual").parentElement.hidden = !residual;
   $("envelope").textContent = [modifiable && `Modifiable edge · ${modifiable}`, lever && `Lever · ${lever}`].filter(Boolean).join(" / ");
   $("envelope").parentElement.hidden = !modifiable && !lever;
-  $("result-meta").hidden = !(residual || modifiable || lever);
+  $("result-meta").hidden = tracing() || !(residual || modifiable || lever);
   for (const tab of tabs) {
-    tab.disabled = tab.dataset.view !== "results" && !extraction;
+    tab.disabled = tracing() || tab.dataset.view !== "results" && !extraction;
     tab.setAttribute("aria-pressed", String(tab.dataset.view === state.view));
   }
   const samples = Array.isArray(extraction?.transit_display?.samples) ? extraction.transit_display.samples : [];
   $("transit-field").hidden = state.view !== "transit" || !samples.length;
+  $("transit-navigation").hidden = $("transit-field").hidden;
+  $("sample-previous").disabled = state.sample <= 0;
+  $("sample-next").disabled = state.sample >= samples.length - 1;
   if (!$("transit-field").hidden) {
     $("transit-sample").replaceChildren(...samples.map((sample, i) =>
       new Option([`Sample ${i + 1}`, formatStatus(sample?.kind)].filter(Boolean).join(" · "), i)));
@@ -1002,14 +1117,16 @@ function renderLanding() {
   $("stent-card").hidden = !allowed;
   $("plan-stent").setAttribute("aria-expanded", String(allowed));
   $("plan-stent").textContent = allowed ? "Hide stent plan" : "Plan stent";
-  $("interval-overlay-label").hidden = !allowed && !state.simulatedId;
-  $("interval-overlay-label").textContent = [allowed && "Proposed landing interval · orange P/D endpoints",
+  $("interval-overlay-label").hidden = tracing() || !landingAvailable() && !state.simulatedId;
+  $("interval-overlay-label").textContent = [allowed ? "Proposed landing interval · orange P/D endpoints"
+    : !state.simulatedId && landingAvailable() ? intervalStatus === "Initial interval · supplied baseline"
+      ? "Initial landing interval · supplied baseline" : "Proposed landing interval · orange region" : '',
     state.simulatedId && "Simulated interval · purple dashed segment"].filter(Boolean).join(" / ");
   $("evaluation-status").textContent = intervalStatus;
   $("reset-interval").disabled = !landingEditable() || !initialInterval;
   const simulation = state.simulations.find(item => item.virtual_stent_id === state.simulatedId);
   $("simulation-interval").hidden = !simulation;
-  $("simulation-interval").textContent = simulation ? `Simulated interval · ${simulation.params.proximal_arc_mm}–${simulation.params.distal_arc_mm} mm · Ø ${simulation.params.stent_diameter_mm} mm` : "";
+  $("simulation-interval").textContent = simulation ? `Simulated interval · ${measure(simulation.params.proximal_arc_mm)}–${measure(simulation.params.distal_arc_mm)} mm · Ø ${measure(simulation.params.stent_diameter_mm)} mm` : "";
   if (!allowed) return;
   const { proximal_arc_mm: prox, distal_arc_mm: dist } = state.interval;
   const axis = state.results.curve.arc_length_mm;
@@ -1022,8 +1139,8 @@ function renderLanding() {
   $("proximal").disabled = !landingEditable();
   $("distal").disabled = !landingEditable();
   $("stent-diameter").disabled = !writable();
-  $("proximal-value").textContent = `${Number(prox.toFixed(6))} mm`;
-  $("distal-value").textContent = `${Number(dist.toFixed(6))} mm`;
+  $("proximal-value").textContent = `${measure(prox)} mm`;
+  $("distal-value").textContent = `${measure(dist)} mm`;
   $("interval-caption").textContent = `${(dist - prox).toFixed(2)} mm span`;
   $("simulate").title = state.case.series.length !== 1 ? "Simulation records have no verified acquisition association for a case with multiple acquisitions." : "";
   $("simulation-lineage").hidden = state.case.series.length === 1;
@@ -1031,7 +1148,7 @@ function renderLanding() {
     || !validDiameter($("stent-diameter").valueAsNumber);
   $("simulation-field").hidden = !state.simulations.length;
   $("simulations").replaceChildren(new Option("Baseline only", ""), ...state.simulations.map(item =>
-    new Option(`Simulated · ${item.params.proximal_arc_mm.toFixed(1)}–${item.params.distal_arc_mm.toFixed(1)} mm · Ø ${item.params.stent_diameter_mm} mm`, item.virtual_stent_id)));
+    new Option(`Simulated · ${measure(item.params.proximal_arc_mm)}–${measure(item.params.distal_arc_mm)} mm · Ø ${measure(item.params.stent_diameter_mm)} mm`, item.virtual_stent_id)));
   $("simulations").value = state.simulatedId;
 }
 
@@ -1059,6 +1176,11 @@ async function renderPlot() {
   const context = session.capture();
   try {
     const { view, extraction, results, interval } = state;
+    const selectedRecord = state.simulations.find(item => item.virtual_stent_id === state.simulatedId);
+    const intervalIsSimulated = Boolean(selectedRecord && !state.planOpen);
+    const displayedInterval = intervalIsSimulated ? selectedRecord.params : interval;
+    const intervalStyle = { fillcolor: intervalIsSimulated ? '#8a4eab0a' : '#ec740014',
+      line: { color: intervalIsSimulated ? '#8a4eab' : '#c46000', width: 1, dash: intervalIsSimulated ? 'dash' : 'solid' } };
     const isResults = view === "results";
     const geometry = extraction?.vessel_geometry_display;
     const data = [];
@@ -1079,7 +1201,7 @@ async function renderPlot() {
     }
     if (isResults && eligible()) {
       const curve = results.curve;
-      const hover = "%{x:.1f} mm<extra></extra>";
+      const hover = $("display-precision").value === 'full' ? "%{x} mm<extra></extra>" : "%{x:.2f} mm<extra></extra>";
       const lower = sampledValues(curve.arc_length_mm, curve.ci_low);
       const upper = sampledValues(curve.arc_length_mm, curve.ci_high);
       if (lower && upper) {
@@ -1097,8 +1219,7 @@ async function renderPlot() {
       const span = record && !state.planOpen ? record.params : interval;
       if (validInterval(span, curve.arc_length_mm)) {
         shapes.push({ type: "rect", xref: "x", yref: "paper", x0: span.proximal_arc_mm,
-          x1: span.distal_arc_mm, y0: 0, y1: 1, fillcolor: "#08736b19",
-          line: { color: "#08736b80", width: 1 }, layer: "below" });
+          x1: span.distal_arc_mm, y0: 0, y1: 1, ...intervalStyle, layer: "below" });
       }
       if (record && state.planOpen) shapes.push({ name: "simulated-interval", type: "rect", xref: "x", yref: "paper",
         x0: record.params.proximal_arc_mm, x1: record.params.distal_arc_mm, y0: 0, y1: 1,
@@ -1108,7 +1229,7 @@ async function renderPlot() {
       const diameter = sampledValues(geometry?.arc_length_mm, geometry?.diameter_mm);
       if (diameter) {
         data.push(line("Diameter", geometry.arc_length_mm, diameter, "#315d99",
-          "%{x:.1f} mm · %{y:.2f} mm<extra></extra>"));
+          $("display-precision").value === 'full' ? "%{x} mm · %{y} mm<extra></extra>" : "%{x:.2f} mm · %{y:.2f} mm<extra></extra>"));
         note = `Anatomy overlay uses reference frame ${extraction.reference_frame_index}.`;
       } else note = "Diameter samples unavailable.";
     } else if (view === "transit" && extraction) {
@@ -1124,14 +1245,16 @@ async function renderPlot() {
       renderTransitMeta(sample);
     }
     if (view === "diameter" && intervalGraphEligible() && landingAvailable()) shapes.push({ type: "rect", xref: "x", yref: "paper",
-      x0: interval.proximal_arc_mm, x1: interval.distal_arc_mm, y0: 0, y1: 1,
-      fillcolor: "#08736b19", line: { color: "#08736b80", width: 1 }, layer: "below" });
+      x0: displayedInterval.proximal_arc_mm, x1: displayedInterval.distal_arc_mm, y0: 0, y1: 1,
+      ...intervalStyle, layer: "below" });
     chart.hidden = !data.length;
     $("plot-note").textContent = note;
     $("plot-note").hidden = !note;
     if (!data.length) return;
+    const height = state.planOpen ? 184 : 228;
+    chart.style.height = height + 'px';
     await window.Plotly.react(chart, data, {
-      margin: { t: isResults ? 35 : 10, l: 61, r: 18, b: 42 }, height: 228,
+      margin: { t: isResults ? 35 : 10, l: 61, r: 18, b: 42 }, height,
       paper_bgcolor: "#fff", plot_bgcolor: "#f5fafa", font: { color: "#365460", size: 11 },
       showlegend: isResults, legend: { orientation: "h", x: 0, y: 1.2 },
       xaxis: { title: { text: axisX }, fixedrange: true, gridcolor: "#dbe6e9",
@@ -1418,8 +1541,11 @@ $("branch-options").addEventListener("toggle", event => {
 function editSelection() {
   if (!writable() || annotations.draft) return;
   const frame = state.frame;
+  const tool = viewport.mode;
   invalidateOperations();
   editReturnFrame = frame;
+  editReturnTool = tool;
+  viewport.setMode('select');
   annotations.start(session.capture(), true);
   syncAnnotations();
 }
@@ -1428,8 +1554,11 @@ $("new-analysis").addEventListener("click", editSelection);
 $("cancel-selection").addEventListener("click", () => {
   if (!writable() || !annotations.draft) return;
   const frame = editReturnFrame;
+  const tool = editReturnTool;
   changeAnnotations(() => annotations.cancel());
   editReturnFrame = null;
+  editReturnTool = null;
+  if (tool) viewport.setMode(tool);
   if (frame != null) setFrame(frame);
   refresh(state.epoch).catch(error => { if (!(error instanceof StaleOperation)) failure(error); });
 });
@@ -1548,16 +1677,21 @@ $("transit-sample").addEventListener("change", event => {
   if (arc !== null) chooseLinked(arc, true, { tic });
   schedulePlot();
 });
-$("result-details").addEventListener("toggle", event => {
-  if (event.currentTarget.open || state.view === "results") return;
-  state.view = "results";
+for (const [id, delta] of [["sample-previous", -1], ["sample-next", 1]]) $(id).addEventListener('click', () => {
+  const samples = state.extraction?.transit_display?.samples || [];
+  const index = state.sample + delta;
+  if (index < 0 || index >= samples.length) return;
+  $("transit-sample").value = index;
+  $("transit-sample").dispatchEvent(new Event('change'));
   renderResults();
 });
 $("plan-stent").addEventListener("click", () => {
   state.planOpen = !state.planOpen;
+  presentationStage = state.planOpen ? 'planning' : null;
   state.view = "results";
   renderResults();
   renderLanding();
+  renderWorkstation();
   if (state.planOpen) $("stent-card").scrollIntoView({ block: "nearest" });
 });
 for (const id of ["proximal", "distal"]) {
@@ -1679,6 +1813,8 @@ window.addEventListener('pagehide', () => {
   disposed = true;
   invalidateOperations();
   viewerEvents.abort();
+  gallery.dispose();
+  companion.dispose();
   viewport.dispose();
   session.dispose();
   submittedParams.clear();
