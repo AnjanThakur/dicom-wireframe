@@ -2,12 +2,13 @@ import { landmarksAtPixels, pixelPoint, sampledValues, validAxis } from './extra
 import { createSession, StaleOperation } from './session.mjs';
 import { createApiClient, json } from './api-client.mjs';
 import { createJobPoller, terminal } from './job-poller.mjs';
-import { auditFields, simulationRecords, validDiameter, validInterval, validReport } from './result-integrity.mjs';
+import { auditFields, simulationRecords, validCurve, validDiameter, validInterval, validReport } from './result-integrity.mjs';
 const $ = id => document.getElementById(id);
 const titles = { precheck: "Image check", stage_a: "Preparing the vessel", stage_b: "Analysis", stage_v: "Simulation" };
 const inaccessibleCases = new Set();
 let serviceNotice = "";
 const conflicts = new Set();
+let analysisOrderingConflict = false;
 const viewer = $("viewer");
 const ink = viewer.getContext("2d");
 const chart = $("cine-chart");
@@ -43,11 +44,13 @@ const poller = createJobPoller({ request: (...args) => request(...args),
     if (!disposed) render();
   },
   onError: error => { void recover(error); },
-  onJob: fresh => {
+  onJob: (fresh, context) => {
+    const previous = state.jobs.find(job => job.job_id === fresh.job_id);
     jobRevision += 1;
     state.jobs = [fresh, ...state.jobs.filter(item => item.job_id !== fresh.job_id)]
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
     renderJobs();
+    if (!terminal.has(fresh.status) && previous?.status !== fresh.status) void refreshCaseBadge(context);
   },
   onTerminal: async (fresh, context) => {
     const known = new Set(state.simulations.map(item => item.virtual_stent_id));
@@ -83,6 +86,7 @@ function invalidateOperations() {
   evaluationSequence += 1;
   state.followAnalysisJob = null;
   conflicts.clear();
+  analysisOrderingConflict = false;
   actionToken = null;
   state.busy = false;
 }
@@ -220,7 +224,10 @@ async function recover(error, target, action) {
   }
   failure(error, target);
   if (!state.case || ![404, 409].includes(error.status)) return;
-  if (error.status === 409 && action) conflicts.add(action);
+  if (error.status === 409 && action) {
+    conflicts.add(action);
+    if (action === "run-analysis") analysisOrderingConflict = error.payload?.code === "STATE.ORDERING_VIOLATION";
+  }
   const context = session.capture();
   try {
     await refresh(state.epoch);
@@ -288,6 +295,28 @@ function renderCaseStatus(node, record) {
   node.className = "case-state";
   node.dataset.state = record.derived_status || "";
   node.dataset.archived = String(record.archived);
+}
+
+async function refreshCaseBadge(context) {
+  const revision = jobRevision;
+  const refreshAtStart = refreshSequence;
+  const path = `/cases/${encodeURIComponent(context.caseId)}`;
+  try {
+    const record = await request(path);
+    if (!session.owns(context) || revision !== jobRevision || refreshAtStart !== refreshSequence
+      || record.case_id !== context.caseId || record.analysis_version !== context.version
+      || record.archived !== context.archived || typeof record.derived_status !== "string") return;
+    state.case = { ...state.case, derived_status: record.derived_status };
+    renderCaseStatus($("derived-status"), record);
+    const entry = [...$("cases").querySelectorAll("button")].find(button => button.dataset.caseId === context.caseId);
+    if (entry) {
+      renderCaseStatus(entry.querySelector(".case-state"), record);
+      entry.setAttribute("aria-description", [record.archived && "Archived", record.derived_status].filter(Boolean).join(", "));
+    }
+  } catch (error) {
+    if (session.owns(context) && revision === jobRevision && refreshAtStart === refreshSequence
+      && [403, 404].includes(error.status)) await recover(error);
+  }
 }
 
 const formatStatus = status => typeof status === "string" ? status.replaceAll("_", " ") : "";
@@ -397,10 +426,13 @@ async function refresh(epoch, showReference = false) {
     && (b.outcome?.has_curve || b.outcome?.has_residual || b.outcome?.has_envelope) && chainKnown() && !state.results) {
     const data = await request(`${path}/results?version=${version}`);
     if (!current()) return false;
-    if (data.analysis_version === version) {
+    if (data?.analysis_version === version && ["success", "partial"].includes(data.outcome_status)
+      && (data.curve === null ? !b.outcome.has_curve : validCurve(data.curve))) {
       state.results = data;
       state.interval = data.landing_interval ? { ...data.landing_interval } : null;
       state.view = 'results';
+    } else {
+      notices($("analysis-action-notices"), [{ severity: "info", user_message: "The service returned results that could not be verified for this analysis." }]);
     }
   }
   if (eligible() && record.series.length === 1
@@ -453,6 +485,7 @@ async function startJob(path, body) {
   jobRevision += 1;
   state.jobs = [job, ...state.jobs.filter(item => item.job_id !== job.job_id)];
   watch(job);
+  if (!terminal.has(job.status)) void refreshCaseBadge(context);
   return job;
 }
 
@@ -726,6 +759,8 @@ function render() {
     || Boolean(extraction) || active("stage_a") || active("stage_b") || isHardStop(a) || hashgateFailed();
   $("run-analysis").disabled = conflicts.has("run-analysis") || unknownActive() || !chainKnown() || !writable() || !state.compute || !extraction || active("stage_b")
     || b?.status === "Complete" || isHardStop(a) || hashgateFailed();
+  $("recheck-analysis").hidden = !analysisOrderingConflict || tracing() || record.archived;
+  $("recheck-analysis").disabled = !writable() || !state.compute;
   const indeterminate = b?.status === "Complete" && b.outcome?.status === "indeterminate";
   $("new-analysis").hidden = !indeterminate || tracing() || record.archived || running;
   $("new-analysis").disabled = !writable() || hashgateFailed();
@@ -790,17 +825,18 @@ function renderLanding() {
   $("plan-stent").textContent = allowed ? "Hide stent plan" : "Plan stent";
   if (!allowed) return;
   const { proximal_arc_mm: prox, distal_arc_mm: dist } = state.interval;
-  const length = state.results.curve.arc_length_mm.at(-1);
-  $("proximal").max = (dist - 0.001).toFixed(3);
-  $("distal").min = (prox + 0.001).toFixed(3);
-  $("distal").max = length.toFixed(3);
+  const axis = state.results.curve.arc_length_mm;
+  $("proximal").min = Math.max(0, axis[0]);
+  $("proximal").max = dist;
+  $("distal").min = prox;
+  $("distal").max = axis.at(-1);
   $("proximal").value = prox;
   $("distal").value = dist;
   $("proximal").disabled = !landingEditable();
   $("distal").disabled = !landingEditable();
   $("stent-diameter").disabled = !writable();
-  $("proximal-value").textContent = `${prox.toFixed(2)} mm`;
-  $("distal-value").textContent = `${dist.toFixed(2)} mm`;
+  $("proximal-value").textContent = `${Number(prox.toFixed(6))} mm`;
+  $("distal-value").textContent = `${Number(dist.toFixed(6))} mm`;
   $("interval-caption").textContent = `${(dist - prox).toFixed(2)} mm span`;
   $("simulate").title = state.case.series.length !== 1 ? "Simulation records have no verified acquisition association for a case with multiple acquisitions." : "";
   $("simulation-lineage").hidden = state.case.series.length === 1;
@@ -1095,14 +1131,30 @@ for (const id of ["undo", "reset-points"]) {
   });
 }
 $("confirm-seeds").addEventListener("click", () => act(async () => {
+  const context = session.capture();
+  const frame = state.seedFrame;
   const selection = await request(`${seriesPath()}/vessel-selection`, json({
-    frame_index: state.seedFrame,
+    frame_index: frame,
     vessel_seeds: state.marks.filter(mark => !mark.role).map((mark, i) => ({ seed_id: `seed-${i + 1}`, ...mark })),
     branch_seeds: state.marks.filter(mark => mark.role).map((mark, i) => ({ branch_seed_id: `branch-seed-${i + 1}`, ...mark })),
   }));
+  const validEcho = selection?.accepted === true && selection.validation?.valid === true
+    && selection.frame_index === frame && Number.isInteger(selection.analysis_version)
+    && selection.analysis_version > context.version && typeof selection.selection_hash === "string"
+    && Boolean(selection.selection_hash.trim()) && Array.isArray(selection.vessel_seeds)
+    && selection.vessel_seeds.length >= 6 && Array.isArray(selection.branch_seeds)
+    && [...selection.vessel_seeds, ...selection.branch_seeds].every(mark => pixelPoint(mark, viewer.width, viewer.height))
+    && selection.branch_seeds.every(mark => typeof mark.branch_group_id === "string" && typeof mark.role === "string");
+  if (!validEcho) {
+    const reasons = selection?.validation?.reasons;
+    notices($("selection-notices"), Array.isArray(reasons) && reasons.length ? reasons : [{
+      severity: "info", user_message: "The service did not confirm this vessel selection.",
+    }]);
+    return;
+  }
   state.marks = [...selection.vessel_seeds, ...selection.branch_seeds];
-  state.accepted = selection.accepted === true;
-  if (state.accepted) state.editBackup = null;
+  state.accepted = true;
+  state.editBackup = null;
   invalidateOperations();
   await refresh(++state.epoch);
   await caseList();
@@ -1114,6 +1166,26 @@ $("run-extraction").addEventListener("click", () => act(async () => {
 }, $("analysis-action-notices"), "run-extraction"));
 $("run-analysis").addEventListener("click", () => act(() =>
   startJob(`${casePath()}/jobs`, { type: "stage_b", series_id: state.series.series_id }), $("analysis-action-notices"), "run-analysis"));
+$("recheck-analysis").addEventListener("click", () => act(async () => {
+  const context = session.capture();
+  if (!analysisOrderingConflict || !await refresh(state.epoch)) return;
+  session.assert(context);
+  const extractionComplete = () => state.jobs.some(job => job.analysis_version === context.version
+    && job.type === "stage_a" && job.status === "Complete" && job.outcome?.status === "success");
+  const ready = () => ["extraction_complete", "analysis_failed"].includes(state.case.derived_status)
+    && extractionComplete() && !unknownActive() && !active("stage_b") && !hashgateFailed();
+  if (ready()) {
+    const record = await request(`${casePath()}/extraction?version=${context.version}`);
+    session.assert(context);
+    if (ready() && record?.analysis_version === context.version && record.series_id === context.seriesId) {
+      state.extraction = record;
+      analysisOrderingConflict = false;
+      conflicts.delete("run-analysis");
+      return;
+    }
+  }
+  notices($("analysis-action-notices"), [{ severity: "info", user_message: "The service has not confirmed that analysis can start." }]);
+}, $("analysis-action-notices")));
 for (const button of tabs) {
   button.addEventListener("click", () => {
     state.view = button.dataset.view;

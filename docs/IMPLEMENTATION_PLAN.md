@@ -1,6 +1,6 @@
 # Implementation plan
 
-Baseline: 2026-12-10, commit `60a5aa322bc1af243514706a3e760b5e785d7ace`. Phase 0 and Batches 1A through 1D are implemented. Batch 1E and later work remain pending. The original ZIP comparison and six-page wireframe review confirmed the mandatory acceptance criteria.
+The initial audit baseline was `60a5aa322bc1af243514706a3e760b5e785d7ace` on 2026-12-10. Phase 0 and Batches 1A–1E are complete for review. The Phase 1 exit recommendation is conditional. Phase 2 is pending separate approval. [Phase 1 acceptance](PHASE_1_ACCEPTANCE.md)
 
 ## Proposed first development phase: mandatory compliance
 
@@ -77,3 +77,5 @@ Batch 1B delivered case status, lifecycle display, advisory pre-check, zero-base
 Batch 1C linked detector-pixel landmarks to their displayed key, kept chart data in supplied units, and completed extraction and outcome display for the scoped scenarios. Phase 1E retains case-status freshness and persistent 409 recovery review. The current criterion evidence and backend dependencies are recorded in the requirements matrix and contract issues.
 
 Batch 1D adds normal-mode audit access and validates the current report before exporting its original bytes. Stage V requires a verified current baseline, a valid interval and compatible public records. Landing evaluation uses release-triggered sliders and displays the server's clearance and notices. Phase 1E retains the frozen fixture discrepancies recorded in the contract issues. Direct graph dragging and vessel-region overlays remain Phase 5 work.
+
+Batch 1E exercised the entire synthetic frontend workflow and mapped all 70 criteria and 17 scenarios to current evidence. The exit review retains the rounded landing boundary, background envelope coverage, and external lineage issues. The next viewer phase remains separately scoped and gated on owner review.

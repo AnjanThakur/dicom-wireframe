@@ -121,6 +121,7 @@
                   </div>
                 </div>
                 <div id="analysis-action-notices" class="notices" role="status"></div>
+                <button id="recheck-analysis" class="secondary small" type="button" hidden>Check analysis status</button>
                 <div id="jobs" class="job-list" aria-live="polite"></div>
                 <label for="transit-sample" id="transit-field" hidden>Sample<select id="transit-sample"></select></label>
                 <div id="cine-chart" aria-label="Vessel profile chart" hidden></div>
@@ -160,9 +161,9 @@
               <div class="card-content" id="stent-panel">
                 <div class="landing">
                   <label for="proximal">Stent start <output id="proximal-value" for="proximal"></output></label>
-                  <input type="range" id="proximal" min="0" step="0.001">
+                  <input type="range" id="proximal" min="0" step="any">
                   <label for="distal">Stent end <output id="distal-value" for="distal"></output></label>
-                  <input type="range" id="distal" step="0.001">
+                  <input type="range" id="distal" step="any">
                 </div>
                 <p id="landing-clearance" class="hint" hidden></p>
                 <div id="landing-notices" class="notices" role="status"></div>

@@ -111,3 +111,26 @@ Phase 1E retains two review items from Batch 1B: case badges may lag a polled jo
 | CI-16 | The report keeps the original JSON bytes, including its plotting arrays. Landing uses release-triggered sliders. Direct graph handles and vessel-region overlays remain Phase 5 design work. |
 
 Two fixture observations remain for contract-owner review. S13 lists a 60-sample simulated curve and the canonical baseline has 200 samples. Combining those responses triggers the axis-integrity guard. The canonical virtual fixture supplies the matching 200-sample axis for compatible replay. The live synthetic mock evaluates full-precision S0 limits. Exact inputs of 26.344–41.001 mm return false, whereas 26.343–41.002 mm and the exact supplied initial interval return true. S14 provides authoritative covering and short response examples at 33–48 mm and 38–43 mm. Browser replay covers both its exact pairs and the approximate UC06 examples. The client displays the server's decision for each response.
+
+## Batch 1E disposition
+
+| Issue | Classification and current disposition |
+|---|---|
+| CI-01–03 | Frontend defects corrected. S01 and S10 check authoritative lifecycle badge updates, queued/running stage and elapsed data, and zero-based frames. CI-19 applies separately to intermediate acquisition metadata. |
+| CI-04–06 | Frontend defects corrected. Browser checks cover reference landmarks, exact TIC metadata, the initial landing interval, and normal-mode audit access. |
+| CI-07 | Frontend action recovery and polling behavior have synthetic evidence. Recognized Stage B ordering rejection now permits a guarded status check and a later explicit Analyze. Background health and best-effort badge reads can retain prior status or use generic feedback. Production gateway behavior remains open. |
+| CI-08 | External lineage dependency. Reloaded jobs have case-level status and no inferred acquisition. Multi-acquisition simulation remains disabled. |
+| CI-09–12 | Frontend behavior exercised for indeterminate completion, nullable presentation, delayed ownership, and malformed simulation rejection. Batch 1E also withholds malformed baseline curves and inconsistent selection echoes. |
+| CI-13–15 | Open specification conflicts. Preserve advisory selection, safe nullable display, and the documented diameter bounds. The contract owner needs to settle derived state, nullability and OpenAPI syntax. |
+| CI-16 | Frontend preserves exact report bytes and uses release-triggered interval sliders. Direct plot handles and vessel overlays are future interaction work. |
+| CI-17 | Mock validation limitation. Browser checks typed branch submission and selected geometry scope. Production backend must validate all input shapes, IDs and roles. |
+| CI-18 | External lineage dependency. Mock provenance and artifact job IDs can be static. The frontend verifies response ownership and report version fields. |
+| CI-19 | Mock limitation. Precheck job lifecycle is visible independently of the lagging intermediate SeriesMeta status. |
+| CI-20 | Mock and public lineage limitation. Series deletion remains conservative when consumption is unknown. |
+| CI-21 | Mock limitation. Synthetic upload, identity, gateway errors and endpoint behavior are not production integration evidence. |
+| CI-22 | Fixture/mock limitations. All 17 scenario rows now have recorded scope and evidence. S13 axis, S14 boundary precision, S16 legacy bounds and incomplete mock modes remain documented. |
+| CI-23 | Contract/gateway distinction remains open. Received messages are preserved in the exercised foreground paths. The owner should clarify registry and HTTP-level code families. |
+| CI-24 | Repository and tooling. Root ignore rules are now present. Existing dependency warnings remain observable. Original handoff identity is independently verified. |
+| CI-25–28 | Future product and backend requirements. Cardiac/acquisition semantics, abstention, sizing thresholds, and actual post-stent/deployment workflows stay outside v1. No new inference added. |
+
+The range controls now retain the untouched server endpoint exactly. In the unchanged S0 mock, 26.343826–41.001259 mm returns true, 26.344–41.001 mm returns false, and 31.3–35.3 mm returns false. UC06-01 remains blocked for the exact rounded example pending owner clarification. No local tolerance was added.

@@ -1,6 +1,6 @@
 # Progress and verification
 
-Updated 2026-12-13 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514706a3e760b5e785d7ace`, branch `main`. The audit sections below are historical. Batches 1A through 1D modify frontend behavior, orchestration and module serving. Batch 1C is checkpointed in `6fd96f0`. Batch 1D is in the working tree for review. The frozen API, fixtures, original resources and improved mock match the checkpoint.
+Updated 2026-12-13 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514706a3e760b5e785d7ace`, branch `main`. The audit sections below are historical. Batch 1D is checkpointed locally in `2272878`. Batch 1E is in the working tree for review. The frozen API, fixtures, original resources and improved mock are unchanged.
 
 ## Phase tracker
 
@@ -8,7 +8,7 @@ Updated 2026-12-13 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514
 |---|---|---|
 | 0 Discovery/audit/planning | Complete for available material | Six documents; all 11 UCs mapped individually; code/contract/scenario review; baseline suites and HTTP smoke; limited browser walkthrough |
 | Original package/wireframe comparison | Complete | Original ZIP compared in place; 70 original criteria covered; all six PDF pages visually reviewed |
-| 1 Frozen-contract compliance | Batches 1A through 1D implemented | Batch 1E pending. CI-08 and backend lineage clarifications remain open. |
+| 1 Frozen-contract compliance | Batch 1E reviewed | Synthetic frontend acceptance is conditional. See the criterion matrix and open lineage, envelope and fixture issues. |
 | 2 Professional viewer | Not started | Stable state ownership and shared transform |
 | 3 Vessel interaction | Not started | Viewer transform/draft history |
 | 4 Linked visualization | Not started | Shared selected arc and tested geometry |
@@ -290,3 +290,13 @@ The results workspace now includes normal-mode provenance. The audit panel displ
 5. Stop the manual server and run `npm run test:browser -- result-integrity.spec.cjs` for deterministic failure, stale-response and fixture replay. Use `$env:CINE_CAPTURE_BATCH_1D='1'` to refresh the screenshots.
 
 CI-08, CI-13, CI-14, CI-15 and CI-18 remain open. Phase 1E retains case-status freshness, persistent 409 reconciliation, full scenario acceptance and fixture follow-up.
+
+## Batch 1E consolidated acceptance
+
+The reviewed Batch 1D files were checkpointed in local commit `2272878`. The original ZIP/PDF and generated dependencies and caches were excluded. No remote push was made.
+
+Case badge refresh now follows job transitions. The known Stage B ordering rejection has an explicit context-checked reconciliation action. Landing sliders retain the untouched full-precision endpoint. The frontend rejects contradictory vessel acceptance and malformed physiology curves. A normal-mode browser run completed the synthetic case from creation through export and reselection. The remaining scenarios used scoped numbered fixture replay and regressions.
+
+The consolidated inventory has 67 verified, 1 implemented but not fully verified, 1 partial, 0 missing and 1 blocked. All 115 tests passed, including all 103 existing and 12 new. Package validation, official HTTP smoke, six asset routes, the served contract comparison, and frozen-resource integrity checks passed.
+
+The Phase 1 exit recommendation is conditional synthetic frontend acceptance. Phase 2 was not started. [Full workflow, scenarios, tests and screenshots](PHASE_1_ACCEPTANCE.md)

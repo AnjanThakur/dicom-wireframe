@@ -1,6 +1,6 @@
 # Cine Physiology project context
 
-Audit date: 2026-12-10 (Asia/Calcutta). Baseline commit: `60a5aa322bc1af243514706a3e760b5e785d7ace`. Repository: `https://github.com/AnjanThakur/dicom-wireframe.git`. The discovery findings below describe the audit baseline. Current implementation and evidence through Batch 1D are recorded in Progress and the requirements matrix.
+Audit date: 2026-12-10 (Asia/Calcutta). Baseline commit: `60a5aa322bc1af243514706a3e760b5e785d7ace`. Repository: `https://github.com/AnjanThakur/dicom-wireframe.git`. The discovery findings below describe the audit baseline. Current evidence through Batch 1E is in [Phase 1 acceptance](PHASE_1_ACCEPTANCE.md).
 
 ## Objective and ownership
 
@@ -94,3 +94,7 @@ CI-08 remains a backend dependency. Unknown jobs can be monitored/cancelled as c
 ## Batch 1D integrity boundary
 
 `result-integrity.mjs` validates audit display fields, report structure and versions, simulation records and geometric input bounds. The shared API client parses report bytes for verification and keeps the original response blob for download. Simulation comparison requires a public record for the current version and the exact baseline arc axis. The audit panel is available in normal mode when current results are associated with the verified extraction. Its selected analysis version describes the request context. The API still supplies the ledger and owns its lineage.
+
+## Batch 1E acceptance boundary
+
+The application retains vanilla JavaScript, Canvas and Plotly and delegates clinical meaning to the backend. Case status is refreshed from the server on lifecycle changes. The ordering recheck verifies a fresh, current extraction before enabling a new operator submission. The full workflow ran against the unmodified mock, with separate browser replays for unsupported or conflicting scenarios. Its upload data and numerical results are synthetic.

@@ -36,7 +36,7 @@ export function validInterval(interval, axis) {
 
 export const validDiameter = value => Number.isFinite(value) && value > 0.5 && value <= 6;
 
-function validCurve(curve, axis = curve?.arc_length_mm) {
+export function validCurve(curve, axis = curve?.arc_length_mm) {
   return validAxis(axis) && Array.isArray(curve?.arc_length_mm) && curve.arc_length_mm.length === axis.length
     && curve.arc_length_mm.every((sample, index) => sample === axis[index])
     && [curve.delta_p, curve.ci_low, curve.ci_high].every(values =>
