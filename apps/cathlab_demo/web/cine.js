@@ -7,6 +7,8 @@ const $ = id => document.getElementById(id);
 const titles = { precheck: "Image check", stage_a: "Preparing the vessel", stage_b: "Analysis", stage_v: "Simulation" };
 const inaccessibleCases = new Set();
 let serviceNotice = "";
+const backgroundNotices = new Map();
+let visibleBackground = "";
 const conflicts = new Set();
 let analysisOrderingConflict = false;
 const viewer = $("viewer");
@@ -40,7 +42,11 @@ const poller = createJobPoller({ request: (...args) => request(...args),
   owns: context => session.owns(context) && !state.case?.archived,
   onConnection: (interrupted, error) => {
     pollingInterrupted = interrupted;
-    pollingNotice = error?.status === 503 ? error.payload?.message || "" : interrupted ? pollingNotice : "";
+    if (!interrupted) pollingNotice = "";
+    else if (error?.payload) {
+      const notice = errorNotice(error);
+      pollingNotice = [notice.user_message, notice.remediation].filter(Boolean).join(" ");
+    }
     if (!disposed) render();
   },
   onError: error => { void recover(error); },
@@ -80,6 +86,8 @@ const poller = createJobPoller({ request: (...args) => request(...args),
 function invalidateOperations() {
   poller.stop();
   session.invalidate();
+  for (const scope of backgroundNotices.keys()) if (scope !== "health") backgroundNotices.delete(scope);
+  renderBackground();
   state.images = new Map();
   refreshSequence += 1;
   clearTimeout(landingTimer);
@@ -180,6 +188,22 @@ function errorNotice(error) {
   };
 }
 
+function backgroundFailure(scope, error) {
+  if (error instanceof StaleOperation || disposed) return;
+  if (error) backgroundNotices.set(scope, errorNotice(error));
+  else backgroundNotices.delete(scope);
+  renderBackground();
+}
+
+function renderBackground() {
+  const key = value => JSON.stringify([value.user_message, value.remediation]);
+  const unique = new Map([...backgroundNotices.values()].map(value => [key(value), value]));
+  const signature = JSON.stringify([...unique.keys()]);
+  if (signature === visibleBackground) return;
+  visibleBackground = signature;
+  notices($("background-notices"), [...unique.values()], true);
+}
+
 function failure(error, container) {
   const notice = errorNotice(error);
   if (error.status === 503) {
@@ -219,7 +243,9 @@ async function recover(error, target, action) {
     history.replaceState({}, "", url);
     $("case-menu").open = true;
     failure(error);
-    await caseList().catch(() => {});
+    const context = session.capture();
+    try { await caseList(); backgroundFailure("case-list"); }
+    catch (listError) { if (session.owns(context)) backgroundFailure("case-list", listError); }
     return;
   }
   failure(error, target);
@@ -232,6 +258,7 @@ async function recover(error, target, action) {
   try {
     await refresh(state.epoch);
     if (session.owns(context)) {
+      backgroundFailure("reconciliation");
       render();
       await caseList();
     }
@@ -239,7 +266,7 @@ async function recover(error, target, action) {
     if (!session.owns(context) || refreshError instanceof StaleOperation) return;
     if (refreshError.path === casePath() && [403, 404].includes(refreshError.status)) {
       await recover(refreshError);
-    }
+    } else backgroundFailure("reconciliation", refreshError);
   }
 }
 
@@ -306,6 +333,7 @@ async function refreshCaseBadge(context) {
     if (!session.owns(context) || revision !== jobRevision || refreshAtStart !== refreshSequence
       || record.case_id !== context.caseId || record.analysis_version !== context.version
       || record.archived !== context.archived || typeof record.derived_status !== "string") return;
+    backgroundFailure("case-status");
     state.case = { ...state.case, derived_status: record.derived_status };
     renderCaseStatus($("derived-status"), record);
     const entry = [...$("cases").querySelectorAll("button")].find(button => button.dataset.caseId === context.caseId);
@@ -314,8 +342,9 @@ async function refreshCaseBadge(context) {
       entry.setAttribute("aria-description", [record.archived && "Archived", record.derived_status].filter(Boolean).join(", "));
     }
   } catch (error) {
-    if (session.owns(context) && revision === jobRevision && refreshAtStart === refreshSequence
-      && [403, 404].includes(error.status)) await recover(error);
+    if (!session.owns(context) || revision !== jobRevision || refreshAtStart !== refreshSequence) return;
+    if ([401, 403, 404].includes(error.status)) await recover(error);
+    else backgroundFailure("case-status", error);
   }
 }
 
@@ -711,7 +740,7 @@ function jobRow(job) {
 }
 
 function render() {
-  $("system-message").hidden = state.compute && !pollingInterrupted;
+  $("system-message").hidden = !pollingInterrupted && (state.compute || (!serviceNotice && backgroundNotices.has("health")));
   $("system-message").textContent = pollingInterrupted ? [pollingNotice, "Connection interrupted. Checking job status again automatically."].filter(Boolean).join(" ") : serviceNotice || "Analysis service temporarily unavailable.";
   $("case-workspace").hidden = !state.case;
   if (!state.case) return;
@@ -1289,10 +1318,12 @@ async function checkHealth() {
   try {
     const health = await request("/health");
     if (!session.owns(context) || sequence !== healthSequence) return;
+    backgroundFailure("health");
     state.compute = health.status === "ok" && health.compute_available !== false;
     if (state.compute) serviceNotice = "";
-  } catch {
+  } catch (error) {
     if (!session.owns(context) || sequence !== healthSequence) return;
+    backgroundFailure("health", error);
     state.compute = false;
   }
   render();

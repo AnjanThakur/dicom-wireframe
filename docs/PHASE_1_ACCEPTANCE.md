@@ -106,3 +106,7 @@ Frontend limits include conservative handling of unbound jobs after reload, mult
 External dependencies include CI-08 acquisition/run lineage, CI-13 advisory precheck state, CI-14 nullable evaluation schema, CI-15 diameter-bound syntax, CI-18 semantic report/provenance lineage, S13 and S14 fixture disputes, and production SSO, ingestion, and validation. The issue register also tracks typed mock validation, precheck intermediate metadata, deletion granularity, envelope/remediation scope, tooling warnings, and future wireframe semantics. [Contract issues](CONTRACT_ISSUES.md)
 
 **Recommended disposition** — accept the exercised frontend behavior for synthetic review. Hold unconditional frozen-contract sign-off until the owner resolves or explicitly accepts the remaining criteria and fixture conflicts. Clinical deployment approval depends separately on real backend integration, representative data, clinical validation, and the responsible team's decision. Phase 2 remains pending.
+
+## Approved correction before Phase 2
+
+The owner conditionally accepted verified synthetic behavior and approved Phase 2. The preceding counts describe Batch 1E. The separate correction upgraded UC10-05 from Partial to Implemented but not fully verified. UC01-05 remains Implemented but not fully verified with additional executed evidence. The current count is 67 Verified, 2 Implemented but not fully verified, 0 Partial, 0 Missing and 1 Blocked. Four focused background tests passed. UC06-01 and unconditional acceptance remain pending.

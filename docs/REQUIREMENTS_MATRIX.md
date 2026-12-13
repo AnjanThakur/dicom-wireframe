@@ -416,3 +416,12 @@ Implementation references use [cine.js](../apps/cathlab_demo/web/cine.js) unless
 | UC11-04 | Report export is clearly associated with the correct `analysis_version`. | `report` handler; `validReport`; API artifact reads | S01 actual mock report and result-integrity byte equality, context checks and HTTP recovery | Browser passed | Request ownership verified. Semantic backend lineage remains CI-18. | Verified |
 | UC11-05 | Re-selection or a new analysis version invalidates/supersedes old report/provenance views. | `clearOutputs`, `session.mjs`; report/provenance handlers | S01 reselection and result-integrity pending valid artifacts across contexts; reload regression | Browser passed | Old downloads cannot materialize after selection supersession. | Verified |
 | UC11-06 | No dimensional pressure or scalar/fused physiology value appears in the report view. | Audit allowlist and opaque JSON download | Result-integrity checks DOM for prohibited numbers and preserves arrays in original bytes | Browser passed | There is no rendered report physiology readout. | Verified |
+
+### Pre-Phase 2 error-envelope correction
+
+| Criterion | Updated implementation and executed evidence | Current status |
+|---|---|---|
+| UC01-05 | Case-status refresh uses the shared envelope formatter. A 502 replay retained the active case and polling with exact remediation. A delayed 429 from another case was withheld. Existing foreground create/upload and access replays remain applicable. | Implemented but not fully verified. Representative endpoints and statuses were exercised. |
+| UC10-05 | Health, case-status and conflict reconciliation use the shared formatter. Four browser cases passed, including a repeated health 503, transient badge failure, stale badge failure and a failed follow-up GET after a 409. Identical notices retain one live-region entry. | Implemented but not fully verified. Background envelope handling now has direct evidence. Production gateway and exhaustive status combinations remain unverified. |
+
+UC06-01 remains externally blocked. [Correction tests](../apps/cathlab_demo/tests/browser/background-errors.spec.cjs)

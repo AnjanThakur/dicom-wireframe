@@ -300,3 +300,9 @@ Case badge refresh now follows job transitions. The known Stage B ordering rejec
 The consolidated inventory has 67 verified, 1 implemented but not fully verified, 1 partial, 0 missing and 1 blocked. All 115 tests passed, including all 103 existing and 12 new. Package validation, official HTTP smoke, six asset routes, the served contract comparison, and frozen-resource integrity checks passed.
 
 The Phase 1 exit recommendation is conditional synthetic frontend acceptance. Phase 2 was not started. [Full workflow, scenarios, tests and screenshots](PHASE_1_ACCEPTANCE.md)
+
+## Pre-Phase 2 error-envelope correction
+
+Batch 1E was checkpointed locally as `99a8f2e`. This separate patch adds shared message and remediation rendering for applicable background failures. Health notices clear when service recovers. Scoped case notices clear on navigation, and stale responses are withheld. Repeated equivalent messages retain one neutral live-region entry.
+
+All four focused Chromium tests passed with `npm run test:browser -- background-errors.spec.cjs`. UC01-05 and UC10-05 have representative evidence. Exhaustive endpoint and status coverage remains unverified. UC06-01 remains blocked externally. Neither the frozen contract nor the mock changed.
