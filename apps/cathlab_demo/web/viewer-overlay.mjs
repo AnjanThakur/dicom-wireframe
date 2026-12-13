@@ -70,6 +70,27 @@ export function paintOverlay(ink, { width, height, geometry, marks, accepted, ho
   return landmarks;
 }
 
+export function paintPracticeTrace(ink, profile) {
+  for (const [points, color, width] of [
+    [profile.boundaries.map(pair => pair?.[0]), "#159b8e", 1],
+    [profile.boundaries.map(pair => pair?.[1]), "#159b8e", 1],
+    [profile.centerline, "#08736b", 2],
+  ]) {
+    ink.beginPath();
+    let connected = false;
+    for (const point of points) {
+      if (point) {
+        if (connected) ink.lineTo(...point);
+        else ink.moveTo(...point);
+      }
+      connected = Boolean(point);
+    }
+    ink.strokeStyle = color;
+    ink.lineWidth = width;
+    ink.stroke();
+  }
+}
+
 export function paintFrame(ink, image, { brightness, contrast }) {
   ink.clearRect(0, 0, ink.canvas.width, ink.canvas.height);
   if (!image) return;

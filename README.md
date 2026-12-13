@@ -9,7 +9,17 @@ python -m pip install -r apps/cathlab_demo/requirements-cine.txt
 python -m apps.cathlab_demo.cine --port 8766
 ```
 
-Open [Cine Physiology](http://127.0.0.1:8766/). The seeded case opens on the reference frame. Use **Analyze** to view the pressure-loss profile, then **Plan stent** to choose the span and compare individual simulations. [Test view](http://127.0.0.1:8766/?test=1) provides provenance, the API contract, and scenario controls that reset the mock's in-memory cases. The contract, use cases and source fixtures live in `apps/cathlab_demo/cine_package/`.
+The [local Cine workstation](http://127.0.0.1:8766/) opens **Practice angiogram** in synthetic mode. Mark at least six points along the dark vessel, then select **Analyze**. The width chart uses pixels and covers the segment between the first and last points. Use **Edit trace** to adjust the points or **Cases → Demo case — mid-LAD** to open the separate fixture-based physiology workflow. The practice case resets when reopened or reloaded.
+
+In practice, **Inspect** links the image and width chart. **Plan stent** lets you drag P/D boundaries or move the sliders, set a target width, and add or remove practice stents. **Simulate width** produces an illustrative widening overlay for comparison with the measured pixel widths. **Download report** exports the measured trace and saved local simulations. Practice placement uses the synthetic frame and keeps all measurements in pixels.
+
+**Use suggestion** fills the practice target with the average of two median widths measured just outside P and D. Each side looks within 8% of the traced length and needs at least three measured samples and 75% coverage. A boundary change updates the suggestion while preserving the entered target. If either side lacks measurements, adjust the boundaries, extend the trace, or enter a width manually.
+
+The simulation uses the target at the midpoint and tapers it when both nearby widths are measurable. Widening fades into the measured vessel at each endpoint. The purple curve covers only the simulated spans. The report retains the full simulated width profile and the nearby reference widths when available.
+
+The angiogram overlays measured edges in teal and simulated edges in dashed purple, with light shading only where the vessel was widened. The overlay applies the chart's width increase to the original measured walls on either side of the same centerline and leaves measurement gaps open. Use **Show simulated widening** to compare the image without changing the chart. Click the chart or use **Inspect** on the image to see the measured width, simulated width, and amount added at that point.
+
+Open [Cine Physiology](http://127.0.0.1:8766/?case=case-0001). The seeded case opens on the reference frame. Use **Analyze** to view the pressure-loss profile, then **Plan stent** to choose the span and compare individual simulations. [Test view](http://127.0.0.1:8766/?test=1) provides provenance, the API contract, and scenario controls that reset the mock's in-memory cases. The contract, use cases and source fixtures live in `apps/cathlab_demo/cine_package/`.
 
 The workspace supports case creation and archiving, cine scrubbing, advisory pre-check, parent and branch seeds, versioned extraction and analysis, simulated overlays, provenance and JSON reports. Cine uploads in this mode return the packaged synthetic frames. The confidence band and simulated curves are fixture outputs, and the mock uses an in-memory case store. The sign-in redirect can be configured with `CATHLAB_SIGN_IN_URL` when an identity provider is available.
 

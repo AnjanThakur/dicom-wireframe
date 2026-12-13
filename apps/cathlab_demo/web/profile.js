@@ -31,7 +31,7 @@ export function pathSamples(points) {
   return { length, positions };
 }
 
-function median(values) {
+export function median(values) {
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
@@ -266,15 +266,18 @@ export function stentIssue(profile, start, end, targetPercent) {
   return null;
 }
 
+export function widenedWidth(width, index, start, end, targetWidth) {
+  if (width === null || index < start || index > end) return width;
+  const edge = Math.min(1, (index - start) / 3, (end - index) / 3);
+  return width + edge * Math.max(0, targetWidth - width);
+}
+
 export function simulate(profile, start, end, targetPercent) {
   const issue = stentIssue(profile, start, end, targetPercent);
   if (issue) throw new Error(issue);
-  return profile.widths.map((width, i) => {
-    if (width === null || i < start || i > end) return profile.baseline[i];
-    const edge = Math.min(1, (i - start) / 3, (end - i) / 3);
-    const widened = width + edge * Math.max(0, profile.reference * targetPercent / 100 - width);
-    return narrowing(widened, profile.reference);
-  });
+  const targetWidth = profile.reference * targetPercent / 100;
+  return profile.widths.map((width, index) =>
+    narrowing(widenedWidth(width, index, start, end, targetWidth), profile.reference));
 }
 
 export function simulatePlan(profile, stents) {

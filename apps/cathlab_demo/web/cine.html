@@ -44,7 +44,7 @@
         <section class="studybar" aria-labelledby="case-title">
           <div class="study-copy"><h1 id="case-title"></h1><p id="case-status"></p><p id="derived-status"></p><span id="acquisition-identity"></span></div>
           <div class="actions">
-            <label class="button secondary" for="upload">Upload angiogram</label>
+            <label class="button secondary" for="upload" id="upload-label">Upload angiogram</label>
             <input type="file" id="upload" hidden aria-describedby="upload-notices">
             <div id="upload-notices" class="notices" role="status"></div>
           </div>
@@ -98,6 +98,13 @@
                     <canvas id="viewer" width="512" height="512" aria-label="Cine frame and vessel markers"></canvas>
                   </div>
                   <p id="frame-message" role="status" hidden></p>
+                </div>
+                <div class="practice-overlay-key" id="practice-overlay-key" role="group" aria-label="Angiogram comparison" hidden>
+                  <span class="measured-edge-key">Measured edges</span>
+                  <label class="simulated-edge-key">
+                    <input type="checkbox" id="practice-show-widening" aria-controls="viewer" checked>
+                    Show simulated widening
+                  </label>
                 </div>
                 <div class="cine-frame actions" id="frame-controls">
                   <button type="button" class="secondary small" id="play-cine" aria-pressed="false">Play</button>
@@ -211,7 +218,7 @@
                 <section id="audit-panel" class="user-details" aria-labelledby="audit-title" hidden>
                   <h3 id="audit-title">Audit and traceability</h3>
                   <p class="hint" id="analysis-version"></p>
-                  <p class="hint">The service supplies these audit identifiers. Acquisition lineage cannot be independently verified.</p>
+                  <p id="clinical-audit-note" class="hint">The service supplies these audit identifiers. Acquisition lineage cannot be independently verified.</p>
                   <dl id="ledger" class="ledger" hidden></dl>
                 </section>
 
@@ -220,6 +227,11 @@
             <section class="card" id="stent-card" aria-labelledby="landing-title" hidden>
               <div class="card-heading"><h2 id="landing-title">Landing / simulation</h2><span class="chip" id="interval-caption"></span></div>
               <div class="card-content" id="stent-panel">
+                <div id="practice-spans" class="actions" hidden>
+                  <label for="practice-stent-select">Stent<select id="practice-stent-select"></select></label>
+                  <button id="practice-add-stent" type="button" class="secondary small">Add stent</button>
+                  <button id="practice-remove-stent" type="button" class="secondary small">Remove selected stent</button>
+                </div>
                 <div class="landing">
                   <label for="proximal">Proximal (P) <output id="proximal-value" for="proximal"></output></label>
                   <input type="range" id="proximal" min="0" step="any">
@@ -231,9 +243,15 @@
                 <p id="simulation-interval" class="hint" hidden></p>
                 <div id="landing-notices" class="notices" role="status"></div>
                 <div class="actions virtual-actions">
-                  <label for="stent-diameter">Stent diameter (mm)<input id="stent-diameter" type="number" value="3" min="0.5" max="6" step="any"></label>
+                  <label for="stent-diameter" id="clinical-stent-size">Stent diameter (mm)<input id="stent-diameter" type="number" value="3" min="0.5" max="6" step="any"></label>
+                  <label for="practice-target-width" id="practice-stent-size" hidden>Target width (px)<input id="practice-target-width" type="number" step="any" aria-describedby="practice-width-suggestion"></label>
                   <button id="simulate" class="primary" type="button">Simulate</button>
                 </div>
+                <div id="practice-width-reference" class="actions" hidden>
+                  <p id="practice-width-suggestion" class="hint"></p>
+                  <button id="practice-use-width" class="secondary small" type="button" hidden>Use suggestion</button>
+                </div>
+                <p id="practice-simulation-note" class="hint" hidden>Practice only. The target is at mid-span. Widening blends in at both ends.</p>
                 <p id="simulation-lineage" class="hint" hidden>Simulation acquisition ownership cannot be verified when this case has multiple acquisitions.</p>
                 <label for="simulations" id="simulation-field" hidden>Compare<select id="simulations"><option value="">Baseline only</option></select></label>
                 <div id="simulation-notices" class="notices" role="status"></div>

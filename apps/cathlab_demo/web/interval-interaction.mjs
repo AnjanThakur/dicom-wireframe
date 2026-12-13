@@ -22,12 +22,15 @@ export function attachIntervalHandles({ chart, buttons, configuration, preview, 
       button.hidden = !config;
       if (!config) continue;
       const box = chart.getBoundingClientRect();
-      const value = config.interval[button.dataset.boundary];
+      const boundary = button.dataset.boundary;
+      const value = config.interval[config.keys?.[boundary] ?? boundary];
       button.style.left = (config.left + (value - config.axis[0]) / (config.axis.at(-1) - config.axis[0])
         * (box.width - config.left - config.right)) + "px";
       button.style.top = config.top + "px";
       button.style.height = Math.max(20, box.height - config.top - config.bottom) + "px";
-      button.setAttribute("aria-label", (button.dataset.boundary === "proximal_arc_mm" ? "Proximal" : "Distal") + " boundary · " + value + " mm");
+      const label = boundary === "proximal_arc_mm" ? "Proximal" : "Distal";
+      const display = config.unit ? value.toFixed(1) : value;
+      button.setAttribute("aria-label", label + " boundary · " + display + " " + (config.unit ?? "mm"));
     }
   }
   for (const button of buttons) {
@@ -47,8 +50,9 @@ export function attachIntervalHandles({ chart, buttons, configuration, preview, 
       const { config } = gesture, box = chart.getBoundingClientRect();
       const delta = (event.clientX - gesture.start) / (box.width - config.left - config.right)
         * (config.axis.at(-1) - config.axis[0]);
-      const next = movedBoundary(gesture.interval, button.dataset.boundary,
-        gesture.interval[button.dataset.boundary] + delta, config.axis);
+      const key = config.keys?.[button.dataset.boundary] ?? button.dataset.boundary;
+      const move = config.move ?? movedBoundary;
+      const next = move(gesture.interval, key, gesture.interval[key] + delta, config.axis);
       gesture.valid = Boolean(next);
       if (next && delta !== 0) {
         gesture.changed = true;
@@ -71,10 +75,11 @@ export function attachIntervalHandles({ chart, buttons, configuration, preview, 
       const config = configuration();
       if (!config) return;
       event.preventDefault();
-      const key = button.dataset.boundary;
+      const key = config.keys?.[button.dataset.boundary] ?? button.dataset.boundary;
       const value = event.key === "Home" ? config.axis[0] : event.key === "End" ? config.axis.at(-1)
         : config.interval[key] + (event.key === "ArrowRight" ? 1 : -1) * (event.shiftKey ? 1 : 0.1);
-      const next = movedBoundary(config.interval, key, value, config.axis);
+      const move = config.move ?? movedBoundary;
+      const next = move(config.interval, key, value, config.axis);
       if (next) { preview(next); release(); }
     }, { signal });
   }

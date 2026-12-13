@@ -40,7 +40,7 @@ test('S01 full normal-mode synthetic workflow with the shipped HTTP backend', as
   page.on('request', request => {
     if (request.method() === 'POST' && request.url().includes('/api/v1/')) posts.push(request);
   });
-  await page.goto('/');
+  await page.goto('/?case=case-0001');
   await expect(page.locator('#test-tools')).toBeHidden();
   await page.locator('#case-menu > summary').click();
   await page.locator('#case-label').fill('Phase 1 synthetic acceptance');

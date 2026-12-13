@@ -6,12 +6,12 @@ import { auditFields, simulationRecords, validCurve, validDiameter, validInterva
 import { createPlayback, validFps } from './cine-playback.mjs';
 import { createFrameCache, decodeFrame } from './frame-cache.mjs';
 import { attachViewer } from './viewer-interaction.mjs';
-import { paintFrame, paintOverlay } from './viewer-overlay.mjs';
+import { paintFrame, paintOverlay, paintPracticeTrace } from './viewer-overlay.mjs';
 import { acceptedSelection, createAnnotationEditor, pointKey } from './annotation-editing.mjs';
 import { attachAnnotationPointer } from './annotation-pointer.mjs';
 import { atArc, createLinkedSelection, fractionArc, fromImage, vesselSamples } from './linked-selection.mjs';
 import { attachIntervalHandles } from './interval-interaction.mjs';
-import { paintInterval } from './interval-overlay.mjs';
+import { paintInterval, paintPracticeInterval, paintPracticeWidening } from './interval-overlay.mjs';
 import { displayMeasurement, workflowStages } from './workstation.mjs';
 import { createAcquisitionGallery } from './acquisition-gallery.mjs';
 import { createCompanionChart } from './companion-chart.mjs';
@@ -27,12 +27,17 @@ const viewer = $("viewer");
 const ink = viewer.getContext("2d");
 const chart = $("cine-chart");
 const tabs = [...document.querySelectorAll("[data-view]")];
+const practiceCase = {
+  case_id: "trace-practice", label: "Practice angiogram", archived: false,
+  derived_status: "Synthetic practice", analysis_version: 1,
+  series: [{ series_id: "Practice frame", n_frames: 1, quality_metrics_display: "High-contrast synthetic frame" }],
+};
 const state = {
   case: null, series: null, frame: 0,
   shownFrame: null, jobs: [], extraction: null, results: null, interval: null,
   evaluation: null, simulations: [], simulatedId: "", view: "results", sample: 0,
   epoch: 0, busy: false, compute: true, registry: {}, config: {}, hoveredArc: null,
-  planOpen: false, followAnalysisJob: null,
+  planOpen: false, followAnalysisJob: null, practiceProfile: null, practicePlan: null,
 };
 let landingTimer;
 let evaluationSequence = 0;
@@ -181,7 +186,10 @@ const hashgateFailed = () => state.jobs.some(job => job.analysis_version === sta
 const currentJobs = () => state.jobs.filter(jobBound);
 const latest = type => currentJobs().find(job => job.type === type);
 const active = type => currentJobs().some(job => job.type === type && !terminal.has(job.status));
-const checked = () => ["passed", "passed_with_warnings", "failed"].includes(state.series?.precheck_status);
+const practice = () => state.case?.case_id === practiceCase.case_id;
+const practiceMeasured = () => practice() && Boolean(state.practiceProfile) && !tracing();
+const practicePlanning = () => practiceMeasured() && state.planOpen;
+const checked = () => practice() || ["passed", "passed_with_warnings", "failed"].includes(state.series?.precheck_status);
 const writable = () => !disposed && Boolean(state.case) && !state.case.archived && !state.busy;
 const hasTrace = () => Boolean(annotations.accepted || state.extraction || latest("stage_a")
 );
@@ -400,6 +408,7 @@ async function caseList() {
   const list = await request(`/cases?limit=50&include_archived=${$("include-archived").checked}`);
   if (sequence !== listSequence) throw new StaleOperation();
   const visible = list.cases.filter(item => !inaccessibleCases.has(item.case_id));
+  if (state.config.synthetic_mock) visible.push(practiceCase);
   $("cases").replaceChildren(...visible.map(item => {
     const button = document.createElement("button");
     button.type = "button";
@@ -415,7 +424,8 @@ async function caseList() {
       button.append(caption);
     }
     const badge = document.createElement("small");
-    renderCaseStatus(badge, item);
+    if (item.case_id === practiceCase.case_id) badge.textContent = item.derived_status;
+    else renderCaseStatus(badge, item);
     button.append(badge);
     button.addEventListener("click", () => openCase(item.case_id).catch(error => recover(error)));
     return button;
@@ -470,6 +480,7 @@ function clearOutputs() {
   clearTimeout(landingTimer);
   evaluationSequence += 1;
   Object.assign(state, { extraction: null, results: null, evaluation: null, interval: null,
+    practiceProfile: null, practicePlan: null,
     simulations: [], simulatedId: "", sample: 0, hoveredArc: null, planOpen: false,
     followAnalysisJob: null, view: "results" });
   $("ledger").hidden = true;
@@ -507,7 +518,8 @@ async function openCase(id) {
   message();
   clearCase();
   const context = session.capture();
-  const selected = await request(`/cases/${encodeURIComponent(id)}`);
+  const selected = id === practiceCase.case_id && state.config.synthetic_mock
+    ? practiceCase : await request("/cases/" + encodeURIComponent(id));
   session.assert(context);
   if (selected.case_id !== id) throw new Error("Case response ownership mismatch.");
   const epoch = state.epoch;
@@ -517,7 +529,13 @@ async function openCase(id) {
   resetSeries(selected.series[0]);
   $("case-menu").open = false;
   const url = new URL(location.href);
-  url.searchParams.set("case", id);
+  if (practice()) {
+    url.pathname = "/practice";
+    url.searchParams.delete("case");
+  } else {
+    if (url.pathname === "/practice") url.pathname = "/";
+    url.searchParams.set("case", id);
+  }
   history.replaceState({}, "", url);
   await refresh(epoch, true);
   await caseList();
@@ -525,6 +543,11 @@ async function openCase(id) {
 
 async function refresh(epoch, showReference = false) {
   if (!state.case || disposed || epoch !== state.epoch) return;
+  if (practice()) {
+    render();
+    await loadFrame();
+    return true;
+  }
   let context = session.capture();
   const sequence = ++refreshSequence;
   const revision = jobRevision;
@@ -643,7 +666,9 @@ function frameImage(index, foreground = true) {
   const path = seriesPath();
   return frameCache.request(index, async () => {
     session.assert(context);
-    const blob = await request(`${path}/frames/${index}`, {}, "/api/v1", "image");
+    const blob = context.caseId === practiceCase.case_id
+      ? await request("/practice/frame.png", {}, "", "image")
+      : await request(path + "/frames/" + index, {}, "/api/v1", "image");
     const image = await decodeFrame(blob);
     session.assert(context);
     return image;
@@ -742,11 +767,32 @@ function drawFrame(image) {
     && extraction.frame_size_px?.[0] === width && extraction.frame_size_px?.[1] === height
     ? extraction.vessel_geometry_display : null;
   const selection = annotations.draft || annotations.accepted;
+  const practiceSimulation = practiceMeasured() ? state.practicePlan.selected : null;
+  const showWidening = practiceSimulation && $("practice-show-widening").checked;
+  if (practiceMeasured()) {
+    const profile = state.practiceProfile;
+    const plan = state.practicePlan;
+    if (showWidening) paintPracticeWidening(ink, profile, practiceSimulation);
+    paintPracticeTrace(ink, profile);
+    if (practicePlanning()) {
+      for (const { interval } of plan.stents) paintPracticeInterval(ink, profile, interval, Boolean(practiceSimulation));
+    }
+  }
   if (geometry && intervalGeometryCompatible() && state.planOpen && landingAvailable()) paintInterval(ink, geometry, state.interval);
   const simulation = state.simulations.find(item => item.virtual_stent_id === state.simulatedId);
   if (geometry && intervalGeometryCompatible() && simulation) paintInterval(ink, geometry, simulation.params, true);
+  if (practiceMeasured() && linked.current) {
+    const { x_px, y_px } = linked.current;
+    ink.beginPath();
+    ink.arc(x_px, y_px, 6, 0, 2 * Math.PI);
+    ink.fillStyle = "#fff2a7";
+    ink.fill();
+    ink.strokeStyle = "#125891";
+    ink.lineWidth = 2;
+    ink.stroke();
+  }
   const landmarks = paintOverlay(ink, { width, height, geometry,
-    marks: selection?.frame === state.frame ? annotations.visiblePoints() : [],
+    marks: !practiceSimulation && selection?.frame === state.frame ? annotations.visiblePoints() : [],
     accepted: Boolean(annotations.accepted && !annotations.draft), hoveredArc: linked.current?.arc ?? state.hoveredArc,
     selected: annotations.selected && pointKey(annotations.selected) });
   if (!landmarks.length) return;
@@ -782,7 +828,9 @@ function renderFrameControls() {
   if (!canPlay() && playback.playing) playback.pause();
   $("image-stage").hidden = !count;
   $("image-empty").hidden = Boolean(count);
-  for (const id of ["frame-controls", "viewer-toolbar", "viewer-frame-meta"]) $(id).hidden = !count;
+  for (const id of ["frame-controls", "viewer-frame-meta"]) $(id).hidden = !count || practice();
+  $("viewer-toolbar").hidden = !count;
+  document.querySelector('[data-viewer-tool="inspect"]').hidden = practice() && !state.practiceProfile;
   $("frame-readout").textContent = count ? `${state.frame} / ${count - 1}` : "";
   $("frame").max = Math.max(0, count - 1);
   $("frame").value = state.frame;
@@ -813,7 +861,7 @@ function renderJobs() {
   }
   $("jobs").replaceChildren(...visible.map(jobRow));
   const advisory = $("precheck-advisory");
-  advisory.hidden = !state.series;
+  advisory.hidden = !state.series || practice();
   const status = checked() ? formatStatus(state.series.precheck_status) : "";
   advisory.textContent = `${status ? `Pre-check: ${status}. ` : ""}Pre-check is advisory. Passing does not guarantee successful analysis.`;
   notices($("precheck-notices"), state.case?.active_notices || []);
@@ -869,7 +917,7 @@ function jobRow(job) {
 }
 
 function render() {
-  $("system-message").hidden = !pollingInterrupted && (state.compute || (!serviceNotice && backgroundNotices.has("health")));
+  $("system-message").hidden = practice() || (!pollingInterrupted && (state.compute || (!serviceNotice && backgroundNotices.has("health"))));
   $("system-message").textContent = pollingInterrupted ? [pollingNotice, "Connection interrupted. Checking job status again automatically."].filter(Boolean).join(" ") : serviceNotice || "Analysis service temporarily unavailable.";
   $("case-workspace").hidden = !state.case;
   if (!state.case) {
@@ -878,20 +926,24 @@ function render() {
     companion.clear();
     return;
   }
-  const { case: record, series, extraction, results } = state;
+  const { case: record, series, extraction, results, practiceProfile } = state;
+  const practicing = practice();
+  $("case-workspace").classList.toggle("practice-case", practicing);
   $("case-title").textContent = record.label;
   $("case-status").textContent = record.archived ? "Archived" : "";
   $("case-status").hidden = !record.archived;
   renderCaseStatus($("derived-status"), record);
   $("analysis-version").textContent = `Analysis version ${record.analysis_version}`;
-  $("archive").hidden = record.archived;
-  $("archive").disabled = !writable();
+  $("archive").hidden = record.archived || practicing;
+  $("archive").disabled = !writable() || practicing;
   $("series").replaceChildren(...record.series.map(s => new Option(s.series_id, s.series_id)));
   $("series").value = series?.series_id || "";
   $("series").disabled = !record.series.length;
+  $("acquisition-panel").hidden = practicing;
   $("series-picker").hidden = !record.series.length;
-  $("upload").disabled = conflicts.has("upload") || !writable();
-  $("delete-series").hidden = !series || Boolean(state.jobs.length) || record.archived;
+  $("upload-label").hidden = practicing;
+  $("upload").disabled = conflicts.has("upload") || !writable() || practicing;
+  $("delete-series").hidden = !series || Boolean(state.jobs.length) || record.archived || practicing;
   $("delete-series").disabled = conflicts.has("delete-series") || !writable();
   $("image-details").hidden = !series;
   $("series-meta").textContent = series?.quality_metrics_display || (state.config.synthetic_mock
@@ -906,7 +958,7 @@ function render() {
   const running = unknownActive() || active("precheck") || active("stage_a") || active("stage_b") || Boolean(state.followAnalysisJob);
   const selectionReady = Boolean(annotations.accepted);
   $("precheck").hidden = !series || checked() || running || record.archived;
-  $("run-extraction").hidden = !series || !selectionReady || tracing() || Boolean(extraction)
+  $("run-extraction").hidden = practicing || !series || !selectionReady || tracing() || Boolean(extraction)
     || running || isHardStop(a) || record.archived;
   $("run-analysis").hidden = !extraction || Boolean(results) || tracing() || running
     || b?.status === "Complete" || record.archived;
@@ -919,22 +971,26 @@ function render() {
   const indeterminate = b?.status === "Complete" && b.outcome?.status === "indeterminate";
   $("new-analysis").hidden = !indeterminate || tracing() || record.archived || running;
   $("new-analysis").disabled = !writable() || hashgateFailed();
-  $("result-label").hidden = (results?.outcome_status !== "partial" && !indeterminate) || tracing();
-  $("result-label").textContent = indeterminate ? "Indeterminate" : "Partial result";
-  $("result-action").hidden = (Boolean(results) && !tracing()) || running;
-  $("plot-empty").textContent = unknownActive() ? "An existing job has no verified acquisition association. Waiting for its final status."
+  $("result-title").textContent = practicing ? "Vessel width" : "Results";
+  $("result-label").hidden = (!practiceProfile && results?.outcome_status !== "partial" && !indeterminate) || tracing();
+  $("result-label").textContent = practiceProfile ? Math.round(practiceProfile.coverage * 100) + "% edge coverage"
+    : indeterminate ? "Indeterminate" : "Partial result";
+  $("result-action").hidden = (Boolean(results || practiceProfile) && !tracing()) || running;
+  $("plot-empty").textContent = practicing ? "Width will be measured only between your first and last points."
+    : unknownActive() ? "An existing job has no verified acquisition association. Waiting for its final status."
     : !series ? "Upload an angiogram to see results."
     : !checked() ? "Check the image before tracing."
     : tracing() ? "Mark and confirm the vessel on the angiogram."
     : isHardStop(a) ? "Edit the trace or choose another image."
     : b?.outcome?.status === "indeterminate" ? "No usable result is available."
     : "Review the trace, then select Analyze.";
-  $("result-tools").hidden = !auditAvailable();
-  $("plan-stent").hidden = !landingAvailable();
-  $("plan-stent").disabled = record.archived || !landingAvailable() || hashgateFailed();
-  $("provenance").disabled = !auditAvailable() || state.busy;
-  $("report").disabled = !auditAvailable() || state.busy;
-  if (!auditAvailable()) {
+  $("result-tools").hidden = !auditAvailable() && !practiceMeasured();
+  $("plan-stent").hidden = !landingAvailable() && !practiceMeasured();
+  $("plan-stent").disabled = record.archived || (!landingAvailable() && !practiceMeasured()) || hashgateFailed();
+  const exportAvailable = auditAvailable() || practiceMeasured();
+  $("provenance").disabled = $("report").disabled = !exportAvailable || state.busy;
+  $("clinical-audit-note").hidden = $("analysis-version").hidden = practicing;
+  if (!exportAvailable) {
     $("audit-panel").hidden = true;
     $("provenance").setAttribute("aria-expanded", "false");
   }
@@ -949,7 +1005,7 @@ function render() {
 function renderWorkstation() {
   if (!state.case) return;
   $("header-identity").textContent = `${state.case.label} · ${state.series?.series_id || 'No acquisition'}`;
-  $("acquisition-identity").textContent = state.series ? `Acquisition ${state.series.series_id} · analysis v${state.case.analysis_version}` : 'No acquisition';
+  $("acquisition-identity").textContent = practice() ? "Image measurements in pixels" : state.series ? `Acquisition ${state.series.series_id} · analysis v${state.case.analysis_version}` : 'No acquisition';
   const spacing = state.series?.pixel_spacing_mm;
   $("acquisition-metadata").textContent = [Array.isArray(spacing) && spacing.length === 2
     && spacing.every(Number.isFinite) ? `Pixel spacing · ${spacing.map(value => measure(value)).join(' × ')} mm/px` : '',
@@ -959,25 +1015,40 @@ function renderWorkstation() {
     extraction: state.extraction && !tracing(), physiology: state.results && !tracing(), planning: landingAvailable() && !tracing(), review: auditAvailable(), archived: state.case.archived });
   stages[1].available = tracing() || canUse('edit-selection');
   stages[2].available = !tracing() && (Boolean(state.extraction) || canUse('run-extraction') || Boolean(active('stage_a')));
-  const fallback = tracing() ? 'trace' : state.planOpen ? 'planning' : eligible() || active('stage_b') ? 'physiology' : state.extraction ? 'extraction' : 'case';
+  if (practice()) {
+    stages[2].available = stages[2].complete = practiceMeasured();
+    stages[4].available = stages[5].available = practiceMeasured();
+  }
+  const fallback = tracing() ? 'trace' : state.planOpen ? 'planning'
+    : eligible() || active('stage_b') ? 'physiology' : state.extraction || state.practiceProfile ? 'extraction' : 'case';
   const currentStage = stages.find(stage => stage.id === presentationStage)?.available ? presentationStage : fallback;
   for (const stage of stages) {
     const button = $("stage-" + stage.id);
+    button.hidden = practice() && stage.id === "physiology";
     button.disabled = !stage.available;
     button.title = stage.available ? `Open ${stage.id} workspace` : stage.reason;
     button.dataset.complete = String(stage.complete);
     button.setAttribute('aria-current', stage.id === currentStage ? 'step' : 'false');
     button.querySelector('small').textContent = !stage.available ? 'Unavailable' : stage.complete ? 'Available · complete' : stage.id === currentStage ? 'Current' : 'Available';
   }
-  const help = tracing() ? $("trace-guide").textContent : state.planOpen ? 'Edit proposed P/D boundaries. Release to evaluate; simulations retain their submitted interval.'
+  const help = tracing() ? $("trace-guide").textContent
+    : practicePlanning() ? 'Drag P and D on the width chart or move the sliders to place the practice stent.'
+    : state.planOpen ? 'Edit proposed P/D boundaries. Release to evaluate; simulations retain their submitted interval.'
+    : practice() ? 'Review the measured width, edit your trace or open Plan stent.'
     : !$("plot-empty").hidden && !$("result-action").hidden ? $("plot-empty").textContent : 'Inspect the reference image or a vessel profile. Review and export are available for the current analysis.';
   if ($("workflow-help").textContent !== help) $("workflow-help").textContent = help;
-  gallery.render(state.case, state.series?.series_id, session.capture(),
+  if (practice()) gallery.clear();
+  else gallery.render(state.case, state.series?.series_id, session.capture(),
     state.extraction ? { series_id: state.extraction.series_id, frame: state.extraction.reference_frame_index } : null);
 }
 
 for (const button of document.querySelectorAll('[data-stage]')) button.addEventListener('click', () => {
   const stage = button.dataset.stage;
+  if (stage === 'case' && practice()) {
+    $("case-menu").open = true;
+    $("case-menu").querySelector("summary").focus();
+    return;
+  }
   if (stage === 'trace' && !tracing() && !$("edit-selection").hidden) $("edit-selection").click();
   if (stage === 'extraction' && state.extraction) { state.view = 'diameter'; renderResults(); }
   if (stage === 'physiology') { state.view = 'results'; renderResults(); }
@@ -986,11 +1057,13 @@ for (const button of document.querySelectorAll('[data-stage]')) button.addEventL
   renderWorkstation();
   const target = stage === 'case' ? $("series") : stage === 'trace' ? $("confirm-seeds")
     : stage === 'planning' ? $("proximal") : stage === 'review' ? $("provenance")
+    : stage === 'extraction' && state.practiceProfile ? chart
     : stage === 'extraction' && !state.extraction ? $("run-extraction") : state.results ? chart : $("run-analysis");
   if (!target.hidden && !target.disabled) { target.setAttribute('tabindex', target.tabIndex < 0 ? '-1' : String(target.tabIndex)); target.focus({ preventScroll: true }); target.scrollIntoView({ block: 'nearest' }); }
 });
 
 function linkedSamples() {
+  if (practiceMeasured()) return state.practiceProfile.samples;
   if (!chainKnown() || tracing() || !state.extraction) return [];
   const [width, height] = state.extraction.frame_size_px || [];
   return vesselSamples(state.extraction.vessel_geometry_display, width, height);
@@ -1002,7 +1075,7 @@ function chooseLinked(arc, persistent, metadata = {}) {
   const value = { ...sample, ...metadata };
   if (persistent) {
     linked.select(value);
-    const samples = state.extraction.transit_display?.samples || [];
+    const samples = state.extraction?.transit_display?.samples || [];
     const associated = samples.findIndex(item => {
       const position = fractionArc(state.extraction.vessel_geometry_display.arc_length_mm, item.arc_fraction);
       return position !== null && atArc(linkedSamples(), position)?.index === sample.index;
@@ -1016,13 +1089,35 @@ function chooseLinked(arc, persistent, metadata = {}) {
   updateLinked();
 }
 
+function renderLinkedFields(fields) {
+  $("linked-fields").replaceChildren(...fields.map(text => {
+    const item = document.createElement("p");
+    item.textContent = text;
+    return item;
+  }));
+}
+
 function updateLinked() {
   boundaryHandles?.sync();
   const value = linkedSamples().length ? linked.current : null;
   const panel = $("linked-panel");
   panel.hidden = !value;
   $("plot-position").hidden = !value || state.view === "transit";
-  if (value) {
+  if (value && practiceMeasured()) {
+    $("plot-position").textContent = measure(value.arc, "px") + " px along trace";
+    const baseline = state.practiceProfile.widths[value.index];
+    const simulated = state.practicePlan.selected?.widths[value.index];
+    const fields = [
+      "Distance along trace · " + measure(value.arc, "px") + " px",
+      "Image position · " + measure(value.x_px, "px") + ", " + measure(value.y_px, "px") + " px",
+      "Measured width · " + measure(baseline, "px") + " px",
+    ];
+    if (Number.isFinite(simulated)) {
+      fields.push("Simulated width · " + measure(simulated, "px") + " px",
+        "Width added · " + measure(simulated - baseline, "px") + " px");
+    }
+    renderLinkedFields(fields);
+  } else if (value) {
     $("plot-position").textContent = `${measure(value.arc)} mm along vessel`;
     const geometry = state.extraction.vessel_geometry_display;
     const diameter = geometry.diameter_mm?.length === geometry.arc_length_mm.length ? geometry.diameter_mm[value.index] : null;
@@ -1037,7 +1132,7 @@ function updateLinked() {
       for (const [name, key] of [["Arrival", "arrival_s"], ["Time to peak", "time_to_peak_s"], ["Mean transit time", "mean_transit_time_s"]])
         if (Number.isFinite(tic[key])) fields.push(`${name} · ${tic[key]} s`);
     } else fields.push("Associated transit sample unavailable");
-    $("linked-fields").replaceChildren(...fields.map(text => { const p = document.createElement("p"); p.textContent = text; return p; }));
+    renderLinkedFields(fields);
   }
   if (shownImage) drawFrame(shownImage);
   const companionVisible = $("dual-profile").checked && state.view === 'results' && eligible() && !tracing();
@@ -1048,15 +1143,20 @@ function updateLinked() {
     position: value, persistent: linked.persistent === value, full: $("display-precision").value === 'full' });
   if (chartRendering || chart.hidden || !chart.layout || !window.Plotly) return;
   const shapes = (chart.layout.shapes || []).filter(shape => shape.name !== "linked-position");
-  const intervalShape = shapes.find(shape => shape.type === "rect" && shape.name !== "simulated-interval");
-  if (intervalShape && landingAvailable()) {
+  const intervalShape = shapes.find(shape => practice() ? shape.name === "practice-proposed"
+    : shape.type === "rect" && shape.name !== "simulated-interval");
+  if (intervalShape?.name === "practice-proposed" && practicePlanning()) {
+    intervalShape.x0 = state.practicePlan.interval.start;
+    intervalShape.x1 = state.practicePlan.interval.end;
+  } else if (intervalShape && landingAvailable()) {
     const simulated = state.simulations.find(item => item.virtual_stent_id === state.simulatedId);
     const span = simulated && !state.planOpen ? simulated.params : state.interval;
     intervalShape.x0 = span.proximal_arc_mm;
     intervalShape.x1 = span.distal_arc_mm;
   }
   if (value && state.view !== "transit") {
-    const axis = chart.data?.find(trace => trace.name === (state.view === "diameter" ? "Diameter" : "Baseline"))?.x;
+    const name = practice() ? "Measured width" : state.view === "diameter" ? "Diameter" : "Baseline";
+    const axis = chart.data?.find(trace => trace.name === name)?.x;
     if (Array.isArray(axis) && value.arc >= axis[0] && value.arc <= axis.at(-1)) shapes.push({
       name: "linked-position", type: "line", xref: "x", yref: "paper", x0: value.arc, x1: value.arc,
       y0: 0, y1: 1, line: { color: "#125891", width: 2, dash: linked.persistent === value ? "solid" : "dot" },
@@ -1071,7 +1171,8 @@ function updateLinked() {
 
 $("clear-linked").addEventListener("click", () => { linked.clear(); updateLinked(); });
 $("viewer-surface").addEventListener("click", event => {
-  if (viewport.mode !== "inspect" || playback.playing || state.shownFrame !== state.extraction?.reference_frame_index) return;
+  const frame = practice() ? referenceFrame() : state.extraction?.reference_frame_index;
+  if (viewport.mode !== "inspect" || playback.playing || state.shownFrame !== frame) return;
   if (!viewport.sourcePoint(event.clientX, event.clientY)) return;
   const sample = fromImage(linkedSamples(), event.clientX, event.clientY, point => viewport.screenPoint(point));
   if (sample) chooseLinked(sample.arc, true);
@@ -1096,7 +1197,8 @@ function renderResults(replot = true) {
   $("envelope").parentElement.hidden = !modifiable && !lever;
   $("result-meta").hidden = tracing() || !(residual || modifiable || lever);
   for (const tab of tabs) {
-    tab.disabled = tracing() || tab.dataset.view !== "results" && !extraction;
+    tab.hidden = practice();
+    tab.disabled = practice() || tracing() || tab.dataset.view !== "results" && !extraction;
     tab.setAttribute("aria-pressed", String(tab.dataset.view === state.view));
   }
   const samples = Array.isArray(extraction?.transit_display?.samples) ? extraction.transit_display.samples : [];
@@ -1112,7 +1214,69 @@ function renderResults(replot = true) {
   if (replot) schedulePlot();
 }
 
+function renderPracticeLanding() {
+  const plan = state.practicePlan;
+  const open = practicePlanning();
+  const selected = plan?.selected;
+  $("stent-card").hidden = !open;
+  $("plan-stent").setAttribute("aria-expanded", String(open));
+  $("plan-stent").textContent = open ? "Hide stent plan" : "Plan stent";
+  $("interval-overlay-label").hidden = !practiceMeasured() || !(open || selected);
+  $("interval-overlay-label").textContent = [
+    open && "Proposed span · orange P/D endpoints",
+    selected && "Simulated span · purple dashed outline",
+  ].filter(Boolean).join(" / ");
+  $("practice-overlay-key").hidden = !practiceMeasured() || !selected;
+  $("simulation-lineage").hidden = true;
+  $("landing-clearance").hidden = true;
+  if (!open) return;
+  const { start, end } = plan.interval;
+  const pixels = value => value.toFixed(1) + " px";
+  $("proximal").min = 0;
+  $("proximal").max = end;
+  $("distal").min = start;
+  $("distal").max = state.practiceProfile.length;
+  $("proximal").value = start;
+  $("distal").value = end;
+  for (const id of ["proximal", "distal", "reset-interval", "practice-target-width"]) $(id).disabled = !writable();
+  $("proximal-value").textContent = pixels(start);
+  $("distal-value").textContent = pixels(end);
+  $("interval-caption").textContent = pixels(end - start) + " span";
+  $("evaluation-status").textContent = Math.round(plan.coverage() * 100) + "% edge coverage in span";
+  const suggestion = plan.suggestTarget();
+  $("practice-width-suggestion").textContent = suggestion
+    ? `Suggested ${pixels(suggestion.target)} · near P ${pixels(suggestion.proximal)} · near D ${pixels(suggestion.distal)}`
+    : "Need measurable vessel just outside both ends. Move the boundaries inward or extend your trace.";
+  $("practice-use-width").hidden = !suggestion;
+  $("practice-use-width").disabled = !writable();
+  $("simulation-interval").hidden = !selected;
+  const describe = record => record.spans.length === 1
+    ? pixels(record.spans[0].interval.start) + " to " + pixels(record.spans[0].interval.end) + " · target " + pixels(record.spans[0].target)
+    : record.spans.length + " stents";
+  $("simulation-interval").textContent = selected ? "Simulated · " + describe(selected) : "";
+  const picker = $("practice-stent-select");
+  picker.replaceChildren(...plan.stents.map(stent => new Option("Stent " + stent.id, String(stent.id))));
+  picker.value = String(plan.active.id);
+  $("practice-remove-stent").disabled = plan.stents.length < 2 || !writable();
+  const issue = plan.issue();
+  $("simulate").disabled = !writable() || Boolean(issue);
+  $("simulate").title = issue;
+  $("simulation-field").hidden = !plan.simulations.length;
+  $("simulations").replaceChildren(new Option("Measured width only", ""), ...plan.simulations.map(item =>
+    new Option("Simulation " + item.id + " · " + describe(item), item.id)));
+  $("simulations").value = selected?.id ?? "";
+  notices($("landing-notices"), issue ? [{ severity: "info", user_message: issue }] : []);
+}
+
 function renderLanding() {
+  const practicing = practice();
+  $("clinical-stent-size").hidden = practicing;
+  $("practice-stent-size").hidden = $("practice-simulation-note").hidden = $("practice-spans").hidden = !practicing;
+  $("practice-width-reference").hidden = !practicing;
+  $("landing-title").textContent = practicing ? "Practice stent plan" : "Landing / simulation";
+  $("simulate").textContent = practicing ? "Simulate width" : "Simulate";
+  if (practicing) return renderPracticeLanding();
+  $("practice-overlay-key").hidden = true;
   const allowed = landingAvailable() && state.planOpen && !tracing();
   $("stent-card").hidden = !allowed;
   $("plan-stent").setAttribute("aria-expanded", String(allowed));
@@ -1181,7 +1345,9 @@ async function renderPlot() {
     const displayedInterval = intervalIsSimulated ? selectedRecord.params : interval;
     const intervalStyle = { fillcolor: intervalIsSimulated ? '#8a4eab0a' : '#ec740014',
       line: { color: intervalIsSimulated ? '#8a4eab' : '#c46000', width: 1, dash: intervalIsSimulated ? 'dash' : 'solid' } };
-    const isResults = view === "results";
+    const isResults = view === "results" && !practice();
+    const practiceSimulation = state.practicePlan?.selected;
+    const showLegend = isResults || Boolean(practiceSimulation);
     const geometry = extraction?.vessel_geometry_display;
     const data = [];
     const shapes = [];
@@ -1199,7 +1365,35 @@ async function renderPlot() {
       $("plot-note").hidden = true;
       return;
     }
-    if (isResults && eligible()) {
+    if (state.practiceProfile) {
+      const { distance, widths } = state.practiceProfile;
+      axisX = "Distance along trace (px)";
+      axisY = "Vessel width (px)";
+      data.push(line("Measured width", distance, widths, "#08736b",
+        "%{x:.1f} px along trace · %{y:.1f} px wide<extra></extra>"));
+      const plan = state.practicePlan;
+      if (practicePlanning()) {
+        for (const stent of plan.stents) shapes.push({
+          name: stent === plan.active ? "practice-proposed" : "practice-other-span",
+          type: "rect", xref: "x", yref: "paper", x0: stent.interval.start, x1: stent.interval.end,
+          y0: 0, y1: 1, fillcolor: "#ec740014", line: { color: "#c46000", width: 1 }, layer: "below",
+        });
+      }
+      if (practiceSimulation) {
+        const simulatedSpanWidths = practiceSimulation.widths.map((width, index) =>
+          practiceSimulation.spans.some(({ interval }) =>
+            distance[index] >= interval.start && distance[index] <= interval.end) ? width : null);
+        data.push(line("Simulated width", distance, simulatedSpanWidths, "#8a4eab",
+          "%{x:.1f} px along trace · %{y:.1f} px simulated width<extra></extra>", "dash"));
+        for (const { interval } of practiceSimulation.spans) shapes.push({
+          name: "simulated-interval", type: "rect", xref: "x", yref: "paper",
+          x0: interval.start, x1: interval.end, y0: 0, y1: 1,
+          fillcolor: "#8a4eab0a", line: { color: "#8a4eab", width: 1, dash: "dash" }, layer: "below",
+        });
+      }
+      const noWidening = practiceSimulation && practiceSimulation.widths.every((width, index) => width === widths[index]);
+      note = noWidening ? "No widening at the selected target." : "Gaps mark positions where both vessel edges could not be measured.";
+    } else if (isResults && eligible()) {
       const curve = results.curve;
       const hover = $("display-precision").value === 'full' ? "%{x} mm<extra></extra>" : "%{x:.2f} mm<extra></extra>";
       const lower = sampledValues(curve.arc_length_mm, curve.ci_low);
@@ -1254,9 +1448,9 @@ async function renderPlot() {
     const height = state.planOpen ? 184 : 228;
     chart.style.height = height + 'px';
     await window.Plotly.react(chart, data, {
-      margin: { t: isResults ? 35 : 10, l: 61, r: 18, b: 42 }, height,
+      margin: { t: showLegend ? 35 : 10, l: 61, r: 18, b: 42 }, height,
       paper_bgcolor: "#fff", plot_bgcolor: "#f5fafa", font: { color: "#365460", size: 11 },
-      showlegend: isResults, legend: { orientation: "h", x: 0, y: 1.2 },
+      showlegend: showLegend, legend: { orientation: "h", x: 0, y: 1.2 },
       xaxis: { title: { text: axisX }, fixedrange: true, gridcolor: "#dbe6e9",
         range: data[0]?.x?.length ? [data[0].x[0], data[0].x.at(-1)] : undefined },
       yaxis: { title: { text: axisY }, fixedrange: true, showticklabels: !isResults, gridcolor: "#dbe6e9" },
@@ -1271,11 +1465,12 @@ async function renderPlot() {
         chooseLinked(arc, false);
       });
       chart.on("plotly_unhover", () => {
+        state.hoveredArc = null;
         linked.preview(null);
         updateLinked();
       });
       chart.on("plotly_click", event => {
-        if (state.view !== "transit" && !boundaryHandles?.dragging) chooseLinked(event.points[0]?.x, true);
+        if (state.view !== "transit" && !tracing() && !boundaryHandles?.dragging) chooseLinked(event.points[0]?.x, true);
       });
       plotEvents = true;
     }
@@ -1380,23 +1575,45 @@ function evaluateLanding() {
 
 boundaryHandles = attachIntervalHandles({
   chart, buttons: document.querySelectorAll("[data-boundary]"), signal: viewerEvents.signal,
-  configuration: () => landingEditable() && state.planOpen && !chart.hidden && intervalGraphEligible()
-    ? { owner: state.results, interval: state.interval, axis: state.results.curve.arc_length_mm,
-      left: 61, right: 18, top: state.view === "results" ? 35 : 10, bottom: 42 } : null,
+  configuration: () => {
+    if (practicePlanning() && !chart.hidden) {
+      const plan = state.practicePlan;
+      return { owner: plan, interval: plan.interval, axis: state.practiceProfile.distance,
+        keys: { proximal_arc_mm: "start", distal_arc_mm: "end" }, move: plan.move, unit: "px",
+        left: 61, right: 18, top: plan.selected ? 35 : 10, bottom: 42 };
+    }
+    return landingEditable() && state.planOpen && !chart.hidden && intervalGraphEligible()
+      ? { owner: state.results, interval: state.interval, axis: state.results.curve.arc_length_mm,
+        left: 61, right: 18, top: state.view === "results" ? 35 : 10, bottom: 42 } : null;
+  },
   preview: interval => {
+    if (practice()) { updatePracticeInterval(interval); return; }
     $("proximal").value = interval.proximal_arc_mm;
     $("distal").value = interval.distal_arc_mm;
     updateInterval();
   },
   release: evaluateLanding,
   cancel: interval => {
+    if (practice()) { updatePracticeInterval(interval); return; }
     if (!landingEditable()) return;
     $("proximal").value = interval.proximal_arc_mm;
     $("distal").value = interval.distal_arc_mm;
     updateInterval();
   },
 });
+function updatePracticeInterval(interval) {
+  if (!practicePlanning() || !writable()) return;
+  if (interval) state.practicePlan.setInterval(interval);
+  renderLanding();
+  updateLinked();
+}
+
 $("reset-interval").addEventListener("click", () => {
+  if (practicePlanning()) {
+    state.practicePlan.reset();
+    updatePracticeInterval();
+    return;
+  }
   if (!initialInterval || !landingEditable()) return;
   // Set both range limits before assigning the exact original coordinates.
   $("proximal").max = initialInterval.distal_arc_mm;
@@ -1436,14 +1653,18 @@ function renderAnnotations() {
   $("point-count").textContent = `${count} ${count === 1 ? "point" : "points"}`;
   $("cancel-selection").hidden = !draft;
   $("cancel-selection").disabled = !marking;
-  for (const id of ["seed-kind", "branch-group"]) $(id).disabled = !marking;
+  $("branch-options").hidden = practice();
+  for (const id of ["seed-kind", "branch-group"]) $(id).disabled = !marking || practice();
   $("undo").disabled = !marking || !annotations.canUndo;
   $("redo").disabled = !marking || !annotations.canRedo;
   $("reset-points").disabled = !marking || !points.length;
   $("delete-seed").disabled = !marking || !selected;
   $("selected-seed").disabled = !marking || !points.length;
   $("confirm-seeds").disabled = conflicts.has("confirm-seeds") || !marking || count < 6 || draft.frame !== state.frame;
-  $("trace-guide").textContent = pendingSelection ? "Submitting draft for validation…" : "Unconfirmed draft. Add at least six vessel points in order. Select or drag a point to correct it.";
+  $("confirm-seeds").textContent = practice() ? "Analyze" : "Confirm trace";
+  $("trace-guide").textContent = practice()
+    ? "Click at least six points in order along the dark vessel, then select Analyze. Drag any point to adjust the trace."
+    : pendingSelection ? "Submitting draft for validation…" : "Unconfirmed draft. Add at least six vessel points in order. Select or drag a point to correct it.";
   let vessel = 0, branch = 0;
   $("selected-seed").replaceChildren(new Option("None", ""), ...points.map(point =>
     new Option(point.role ? `Branch point ${++branch}` : `Vessel point ${++vessel}`, pointKey(point))));
@@ -1600,6 +1821,31 @@ $("confirm-seeds").addEventListener("click", () => {
   return act(async () => {
     const context = session.capture();
     const body = annotations.payload();
+    if (practice()) {
+      const { createPracticePlan, measurePracticeTrace } = await import("./practice.mjs");
+      session.assert(context);
+      let profile;
+      try {
+        profile = measurePracticeTrace(shownImage, body.vessel_seeds);
+      } catch (error) {
+        notices($("selection-notices"), [{ severity: "error", user_message: error.message }]);
+        return;
+      }
+      annotations.commit({ owner: context, frame: body.frame_index, points: body.vessel_seeds });
+      state.practiceProfile = profile;
+      state.practicePlan = createPracticePlan(profile);
+      $("practice-show-widening").checked = true;
+      state.planOpen = false;
+      linked.bind(profile);
+      $("practice-target-width").value = "";
+      $("practice-target-width").max = profile.maximumTarget;
+      $("landing-notices").replaceChildren();
+      $("simulation-notices").replaceChildren();
+      state.hoveredArc = null;
+      render();
+      loadFrame();
+      return;
+    }
     pendingSelection = context;
     renderAnnotations();
     let response;
@@ -1695,23 +1941,70 @@ $("plan-stent").addEventListener("click", () => {
   if (state.planOpen) $("stent-card").scrollIntoView({ block: "nearest" });
 });
 for (const id of ["proximal", "distal"]) {
-  $(id).addEventListener("input", updateInterval);
+  $(id).addEventListener("input", () => {
+    if (!practice()) { updateInterval(); return; }
+    if (!practicePlanning()) return;
+    const plan = state.practicePlan;
+    updatePracticeInterval(plan.move(plan.interval, id === "proximal" ? "start" : "end",
+      $(id).valueAsNumber, state.practiceProfile.distance));
+  });
   $(id).addEventListener("change", evaluateLanding);
 }
 $("stent-diameter").addEventListener("input", () => {
   conflicts.delete("simulate");
   renderLanding();
 });
-$("simulate").addEventListener("click", () => act(() => startJob(`${casePath()}/virtual-stent`, {
-  proximal_arc_mm: state.interval?.proximal_arc_mm, distal_arc_mm: state.interval?.distal_arc_mm,
-  stent_diameter_mm: $("stent-diameter").valueAsNumber,
-}), $("simulation-notices"), "simulate"));
+function changePracticeStent(change) {
+  if (!practicePlanning() || !writable()) return;
+  boundaryHandles?.cancel();
+  change(state.practicePlan);
+  const target = state.practicePlan.active.target;
+  $("practice-target-width").value = Number.isFinite(target) ? target : "";
+  renderLanding();
+  schedulePlot();
+}
+
+$("practice-add-stent").addEventListener("click", () => changePracticeStent(plan => plan.addStent()));
+$("practice-remove-stent").addEventListener("click", () => changePracticeStent(plan => plan.removeStent()));
+$("practice-stent-select").addEventListener("change", event =>
+  changePracticeStent(plan => plan.selectStent(Number(event.target.value))));
+$("practice-target-width").addEventListener("input", event => {
+  if (!practicePlanning() || !writable()) return;
+  state.practicePlan.setTarget(event.target.value === "" ? null : event.target.valueAsNumber);
+  renderLanding();
+});
+$("practice-use-width").addEventListener("click", () => {
+  if (!practicePlanning() || !writable()) return;
+  const suggestion = state.practicePlan.suggestTarget();
+  if (!suggestion) return;
+  state.practicePlan.setTarget(suggestion.target);
+  $("practice-target-width").value = suggestion.target;
+  renderLanding();
+});
+$("practice-show-widening").addEventListener("change", () => drawFrame(shownImage));
+$("simulate").addEventListener("click", () => {
+  if (practice()) {
+    if (!practicePlanning() || !writable()) return;
+    const issue = state.practicePlan.simulate();
+    notices($("simulation-notices"), issue ? [{ severity: "error", user_message: issue }] : []);
+    renderLanding();
+    schedulePlot();
+    return;
+  }
+  return act(() => startJob(casePath() + "/virtual-stent", {
+    proximal_arc_mm: state.interval?.proximal_arc_mm, distal_arc_mm: state.interval?.distal_arc_mm,
+    stent_diameter_mm: $("stent-diameter").valueAsNumber,
+  }), $("simulation-notices"), "simulate");
+});
 $("simulations").addEventListener("change", event => {
-  state.simulatedId = event.target.value;
+  if (practice()) {
+    state.practicePlan?.select(event.target.value);
+    renderLanding();
+  } else state.simulatedId = event.target.value;
   schedulePlot();
 });
 $("provenance").addEventListener("click", () => act(async () => {
-  if (!auditAvailable()) return;
+  if (!auditAvailable() && !practiceMeasured()) return;
   const panel = $("audit-panel");
   const ledger = $("ledger");
   if (!panel.hidden) {
@@ -1719,12 +2012,22 @@ $("provenance").addEventListener("click", () => act(async () => {
     $("provenance").setAttribute("aria-expanded", "false");
     return;
   }
-  const context = session.capture();
-  const record = await request(`${casePath()}/provenance`);
-  session.assert(context);
-  const matches = (record?.analysis_version === undefined || record.analysis_version === context.version)
-    && (record?.case_id === undefined || record.case_id === context.caseId);
-  const { fields, incomplete } = auditFields(matches ? record : null);
+  let fields, incomplete;
+  if (practiceMeasured()) {
+    fields = [
+      ["Image", "Bundled synthetic cine, frame 28 (zero-based)"],
+      ["Method", "Image edge measurement along the manually traced segment"],
+      ["Units", "Pixels"],
+      ["Simulation", "Illustrative local widening"],
+    ];
+  } else {
+    const context = session.capture();
+    const record = await request(casePath() + "/provenance");
+    session.assert(context);
+    const matches = (record?.analysis_version === undefined || record.analysis_version === context.version)
+      && (record?.case_id === undefined || record.case_id === context.caseId);
+    ({ fields, incomplete } = auditFields(matches ? record : null));
+  }
   ledger.replaceChildren(...fields.flatMap(([name, value]) => {
     const term = document.createElement("dt");
     const detail = document.createElement("dd");
@@ -1740,7 +2043,23 @@ $("provenance").addEventListener("click", () => act(async () => {
   panel.hidden = false;
   $("provenance").setAttribute("aria-expanded", "true");
 }, $("export-notices")));
+function downloadReport(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 $("report").addEventListener("click", () => act(async () => {
+  if (practiceMeasured()) {
+    const { distance, widths } = state.practiceProfile;
+    const report = { source: "Synthetic practice frame 28 (zero-based)", units: "px",
+      trace: annotations.accepted.points, distance, measuredWidths: widths, simulations: state.practicePlan.simulations };
+    downloadReport(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }), "practice-widths.json");
+    return;
+  }
   if (!auditAvailable()) return;
   $("export-notices").replaceChildren();
   const context = session.capture();
@@ -1750,12 +2069,8 @@ $("report").addEventListener("click", () => act(async () => {
     notices($("export-notices"), [{ severity: "info", user_message: "The service returned an invalid report for this analysis. No file was downloaded." }]);
     return;
   }
-  const url = URL.createObjectURL(artifact.blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${context.caseId.replace(/[^a-z0-9_.-]/gi, "_")}-analysis-v${context.version}.json`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const name = context.caseId.replace(/[^a-z0-9_.-]/gi, "_") + "-analysis-v" + context.version + ".json";
+  downloadReport(artifact.blob, name);
 }));
 $("scenario-form").addEventListener("submit", event => {
   event.preventDefault();
@@ -1799,7 +2114,9 @@ async function initialize() {
     await checkHealth();
     const cases = await caseList();
     const requested = new URL(location.href).searchParams.get("case");
-    const initial = requested || cases[0]?.case_id;
+    const startInPractice = state.config.synthetic_mock && !requested
+      && (!testView || location.pathname === "/practice");
+    const initial = startInPractice ? practiceCase.case_id : requested || cases[0]?.case_id;
     if (initial) await openCase(initial);
     else $("case-menu").open = true;
   } catch (error) {

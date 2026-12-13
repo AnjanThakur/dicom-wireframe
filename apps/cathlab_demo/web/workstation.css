@@ -53,6 +53,23 @@ body.cine { --radius: 3px; --line: #bfcbd2; --subtle: #435866; --navy: #182c3b; 
 .cine .image-stage { border-radius: 2px; background: #101c25; }
 .cine #viewer-surface { height: clamp(300px,calc(100dvh - 415px),760px); }
 .cine #viewer { width: 100%; height: 100%; max-height: none; object-fit: contain; display: block; }
+.practice-overlay-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #f5f8fa;
+  color: #213b4d;
+  font-size: 12px;
+}
+.practice-overlay-key span, .practice-overlay-key label { display: inline-flex; align-items: center; gap: 6px; }
+.practice-overlay-key label { cursor: pointer; min-height: 26px; }
+.practice-overlay-key input { accent-color: #733aa3; margin: 0; }
+.measured-edge-key::before, .simulated-edge-key::after { content: ""; width: 18px; border-top: 2px solid #159b8e; }
+.simulated-edge-key::after { border-top: 2px dashed #733aa3; background: #ecdef6; height: 5px; }
 .cine .cine-frame { gap: 4px; }
 .cine .cine-frame button, .cine .cine-frame select { padding: 3px 6px; }
 .cine .viewer-frame-meta { gap: 4px; font-size: 11px; }
@@ -114,3 +131,10 @@ body.cine { --radius: 3px; --line: #bfcbd2; --subtle: #435866; --navy: #182c3b; 
 @media (max-width: 1199px) { .cine .cine-grid { grid-template-columns: minmax(0,1.15fr) minmax(350px,1fr); } .cine .acquisition-panel { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: start; } .cine #acquisition-gallery { display: flex; overflow-x: auto; max-width: 100%; } .cine .acquisition { min-width: 115px; width: 115px; } .cine .acquisition img { height: 48px; } .cine #viewer-surface { height: clamp(270px,calc(100dvh - 350px),600px); } }
 @media (max-width: 800px) { .cine .cine-grid { grid-template-columns: minmax(0,1fr); } .cine .workflow { grid-template-columns: repeat(3,minmax(0,1fr)); position: static; } .cine .studybar { align-items: start; } .cine #header-identity { display: none; } .cine .brand strong { font-size: 13px; } .cine .research { font-size: 10px; } .cine #linked-fields { grid-template-columns: 1fr; } .cine #viewer-surface { height: min(60vh,500px); } }
 @media (prefers-reduced-motion: reduce) { .cine * { scroll-behavior: auto !important; } }
+
+.cine .practice-case .workflow { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.cine .practice-case .cine-grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+@media (max-width: 800px) {
+  .cine .practice-case .cine-grid { grid-template-columns: minmax(0, 1fr); }
+}

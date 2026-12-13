@@ -346,3 +346,11 @@ The final complete Chromium run passed 126 tests in 6.0 minutes with two test-fi
 [Design rationale](UI_UX_DESIGN.md) · [Acceptance, matching screenshots, commands, manual review and limitations](PHASE_6_ACCEPTANCE.md). Phase 7 remains pending user direction. Real-backend integration and clinical/deployment approval are separate.
 
 [Acceptance report and manual review](PHASE_5_ACCEPTANCE.md)
+
+## Practice target width
+
+The synthetic practice planner suggests a pixel width from the two median widths just outside the selected span. It requires at least three measured samples and 75% coverage on each side. The suggestion follows the current boundaries, and applying it is explicit. The practice browser suite passed five tests, including suggestion updates, preservation of the entered width, and missing measurements beside a boundary. The existing interval-planning and result-integrity browser tests also passed. The frozen clinical sizing scope (CI-27) remains open.
+
+On the bundled practice image, a 13.2 px target previously produced a flat 13.2 px result at 30 of 36 samples in one representative span. The synthetic preview now scales the target along the nearby taper, blends widening into the measured width at each endpoint, and limits the chart overlay to the simulated spans. For the same trace and span, two samples round to 13.2 px and both endpoints equal the measured width. The demo keeps missing samples and leaves the full sampled result available in the JSON report.
+
+The synthetic angiogram comparison now draws the measured walls and overlays the chart's simulated width increase along their original cross-sections. The image and chart are linked, and the image overlay can be toggled while retaining the chart comparison. Geometry tests cover centered expansion, clipping to selected spans, overlapping spans and missing cross-sections. Browser tests verify placement on the synthetic vessel, registration through zoom, visibility toggling, and linked measured and simulated widths. This change passed 23 targeted browser tests, 44 JavaScript tests, and 13 Python tests. The package validation and HTTP smoke checks passed. This work is scoped to synthetic practice, with the clinical comparison dependency still recorded under CI-28.
