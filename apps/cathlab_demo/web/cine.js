@@ -2,6 +2,7 @@ import { landmarksAtPixels, pixelPoint, sampledValues, validAxis } from './extra
 import { createSession, StaleOperation } from './session.mjs';
 import { createApiClient, json } from './api-client.mjs';
 import { createJobPoller, terminal } from './job-poller.mjs';
+import { auditFields, simulationRecords, validDiameter, validInterval, validReport } from './result-integrity.mjs';
 const $ = id => document.getElementById(id);
 const titles = { precheck: "Image check", stage_a: "Preparing the vessel", stage_b: "Analysis", stage_v: "Simulation" };
 const inaccessibleCases = new Set();
@@ -20,6 +21,7 @@ const state = {
 };
 let landingTimer;
 let evaluationSequence = 0;
+let invalidLandingPreview = false;
 let chartRendering = false;
 let chartDirty = false;
 let redirectingToSignIn = false;
@@ -98,11 +100,10 @@ const eligible = () => {
   const curve = state.results?.curve;
   return state.results?.outcome_status !== "indeterminate" && Boolean(sampledValues(curve?.arc_length_mm, curve?.delta_p));
 };
-const landingAvailable = () => eligible() && validInterval(state.interval);
-function validInterval(interval) {
-  return Number.isFinite(interval?.proximal_arc_mm) && Number.isFinite(interval?.distal_arc_mm)
-    && interval.distal_arc_mm > interval.proximal_arc_mm;
-}
+const landingAvailable = () => eligible() && validInterval(state.interval, state.results.curve.arc_length_mm);
+const landingEditable = () => landingAvailable() && !disposed && !state.case?.archived && !tracing() && !hashgateFailed();
+const auditAvailable = () => Boolean(state.results) && state.results.outcome_status !== "indeterminate"
+  && chainKnown() && !tracing() && !hashgateFailed();
 const hashgateFailed = () => state.jobs.some(job => job.analysis_version === state.case?.analysis_version
   && job.status === 'Failed' && job.reasons?.some(reason => reason.code === 'PERSIST.STARTUP_HASH_MISMATCH'));
 const currentJobs = () => state.jobs.filter(jobBound);
@@ -303,8 +304,14 @@ function clearOutputs() {
     followAnalysisJob: null, view: "results" });
   $("ledger").hidden = true;
   $("ledger").replaceChildren();
+  $("audit-panel").hidden = true;
+  $("provenance").setAttribute("aria-expanded", "false");
+  $("export-notices").replaceChildren();
+  $("landing-clearance").hidden = true;
+  invalidLandingPreview = false;
   $("landing-notices").replaceChildren();
   $("simulation-notices").replaceChildren();
+  $("simulation-integrity").replaceChildren();
 }
 
 function resetSeries(series) {
@@ -396,16 +403,24 @@ async function refresh(epoch, showReference = false) {
       state.view = 'results';
     }
   }
-  if (eligible() && (state.simulations.length || currentJobs().some(job => job.type === 'stage_v' && job.status === 'Complete'))) {
-    const collection = await request(`${path}/virtual-stents`);
+  if (eligible() && record.series.length === 1
+    && (state.simulations.length || currentJobs().some(job => job.type === 'stage_v' && job.status === 'Complete'))) {
+    let collection;
+    try { collection = await request(`${path}/virtual-stents`); }
+    catch (error) {
+      if (error.status !== 200) throw error;
+    }
     if (!current()) return false;
-    const records = collection.virtual_stents.filter(item => item.analysis_version === version);
-    const baselineAxis = state.results.curve.arc_length_mm;
-    state.simulations = records.filter(item => item.labeled_simulated === true
-      && item.simulated_curve?.arc_length_mm?.length === baselineAxis.length
-      && item.simulated_curve.arc_length_mm.every((value, index) => value === baselineAxis[index])
-      && item.simulated_curve.delta_p?.length === baselineAxis.length);
-    if (records.length !== state.simulations.length) message('A simulation response could not be displayed. Check its label and distance axis.', true);
+    const { records, invalid } = simulationRecords(collection, version, state.results.curve.arc_length_mm);
+    state.simulations = records;
+    if (!records.some(item => item.virtual_stent_id === state.simulatedId)) state.simulatedId = "";
+    notices($("simulation-integrity"), invalid ? [{
+      severity: "error", user_message: "The service returned invalid simulation data. Affected curves were withheld.",
+    }] : []);
+  } else {
+    state.simulations = [];
+    state.simulatedId = "";
+    $("simulation-integrity").replaceChildren();
   }
   for (const job of state.jobs) {
     if (job.analysis_version === version && !terminal.has(job.status) && !record.archived) watch(job);
@@ -426,7 +441,8 @@ async function startJob(path, body) {
     && JSON.stringify(submittedParams.get(job.job_id)) === JSON.stringify(body));
   if (type === 'stage_v' && duplicate) return duplicate;
   if (type === 'stage_b' && !chainKnown()) return null;
-  if (type === 'stage_v' && (!landingAvailable() || state.case.series.length !== 1)) return null;
+  if (type === 'stage_v' && (!landingAvailable() || state.case.series.length !== 1
+    || !validInterval(body, state.results.curve.arc_length_mm) || !validDiameter(body.stent_diameter_mm))) return null;
   const job = await request(path, json(body));
   session.assert(context);
   if (job.case_id !== context.caseId || job.analysis_version !== context.version || job.type !== type) {
@@ -723,10 +739,15 @@ function render() {
     : isHardStop(a) ? "Edit the trace or choose another image."
     : b?.outcome?.status === "indeterminate" ? "No usable result is available."
     : "Review the trace, then select Analyze.";
-  $("result-tools").hidden = !eligible() || tracing() || hashgateFailed();
+  $("result-tools").hidden = !auditAvailable();
+  $("plan-stent").hidden = !landingAvailable();
   $("plan-stent").disabled = record.archived || !landingAvailable() || hashgateFailed();
-  $("provenance").disabled = !eligible() || state.busy;
-  $("report").disabled = !eligible() || state.busy;
+  $("provenance").disabled = !auditAvailable() || state.busy;
+  $("report").disabled = !auditAvailable() || state.busy;
+  if (!auditAvailable()) {
+    $("audit-panel").hidden = true;
+    $("provenance").setAttribute("aria-expanded", "false");
+  }
   renderFrameControls();
   renderJobs();
   renderResults();
@@ -775,15 +796,16 @@ function renderLanding() {
   $("distal").max = length.toFixed(3);
   $("proximal").value = prox;
   $("distal").value = dist;
-  $("proximal").disabled = !writable();
-  $("distal").disabled = !writable();
+  $("proximal").disabled = !landingEditable();
+  $("distal").disabled = !landingEditable();
   $("stent-diameter").disabled = !writable();
   $("proximal-value").textContent = `${prox.toFixed(2)} mm`;
   $("distal-value").textContent = `${dist.toFixed(2)} mm`;
   $("interval-caption").textContent = `${(dist - prox).toFixed(2)} mm span`;
   $("simulate").title = state.case.series.length !== 1 ? "Simulation records have no verified acquisition association for a case with multiple acquisitions." : "";
-  $("simulate").disabled = conflicts.has("simulate") || state.case.series.length !== 1 || !writable() || !state.compute || !$("stent-diameter").validity.valid
-    || !(Number($("stent-diameter").value) > .5);
+  $("simulation-lineage").hidden = state.case.series.length === 1;
+  $("simulate").disabled = conflicts.has("simulate") || state.case.series.length !== 1 || !writable() || !state.compute
+    || !validDiameter($("stent-diameter").valueAsNumber);
   $("simulation-field").hidden = !state.simulations.length;
   $("simulations").replaceChildren(new Option("Baseline only", ""), ...state.simulations.map(item =>
     new Option(`Simulated · ${item.params.proximal_arc_mm.toFixed(1)}–${item.params.distal_arc_mm.toFixed(1)} mm · Ø ${item.params.stent_diameter_mm} mm`, item.virtual_stent_id)));
@@ -839,7 +861,7 @@ async function renderPlot() {
           record.simulated_curve.delta_p, "#08736b", hover, "dash"));
       }
       const span = record && !state.planOpen ? record.params : interval;
-      if (validInterval(span)) {
+      if (validInterval(span, curve.arc_length_mm)) {
         shapes.push({ type: "rect", xref: "x", yref: "paper", x0: span.proximal_arc_mm,
           x1: span.distal_arc_mm, y0: 0, y1: 1, fillcolor: "#08736b19",
           line: { color: "#08736b80", width: 1 }, layer: "below" });
@@ -922,33 +944,44 @@ function renderTransitMeta(sample) {
 }
 
 function updateInterval() {
-  if (!landingAvailable() || !writable() || hashgateFailed()) return;
+  if (!landingEditable()) return;
   evaluationSequence += 1;
   conflicts.delete("simulate");
   clearTimeout(landingTimer);
   state.evaluation = null;
   $("landing-notices").replaceChildren();
-  state.interval = {
-    proximal_arc_mm: Number($("proximal").value), distal_arc_mm: Number($("distal").value),
+  const preview = {
+    proximal_arc_mm: $("proximal").valueAsNumber, distal_arc_mm: $("distal").valueAsNumber,
   };
+  invalidLandingPreview = !validInterval(preview, state.results.curve.arc_length_mm);
+  if (!invalidLandingPreview) state.interval = preview;
+  $("landing-clearance").hidden = true;
   renderLanding();
-  schedulePlot();
+  renderResults();
 }
 
 function evaluateLanding() {
-  if (!landingAvailable() || !writable() || hashgateFailed()) return;
+  if (!landingEditable() || invalidLandingPreview) { invalidLandingPreview = false; return; }
   clearTimeout(landingTimer);
   const context = session.capture();
   const epoch = state.epoch;
   const sequence = ++evaluationSequence;
   const path = `${casePath()}/landing-zone`;
-  const interval = { ...state.interval };
+  const { proximal_arc_mm, distal_arc_mm } = state.interval;
+  const interval = { proximal_arc_mm, distal_arc_mm };
   landingTimer = setTimeout(async () => {
     try {
       const evaluated = await request(path, json(interval));
       if (!session.owns(context) || epoch !== state.epoch || sequence !== evaluationSequence) return;
+      if (!evaluated || typeof evaluated !== "object") {
+        notices($("landing-notices"), [{ severity: "info", user_message: "The service returned an invalid interval evaluation." }]);
+        return;
+      }
       state.evaluation = evaluated;
-      notices($("landing-notices"), evaluated.notices);
+      const clearance = evaluated.interval?.clears_focal;
+      $("landing-clearance").hidden = typeof clearance !== "boolean";
+      $("landing-clearance").textContent = `Clears focal region · ${clearance === true ? "Yes" : "No"}`;
+      notices($("landing-notices"), Array.isArray(evaluated.notices) ? evaluated.notices : []);
       renderResults();
     } catch (error) {
       if (session.owns(context) && epoch === state.epoch && sequence === evaluationSequence) await recover(error, $("landing-notices"));
@@ -1114,44 +1147,57 @@ $("stent-diameter").addEventListener("input", () => {
   renderLanding();
 });
 $("simulate").addEventListener("click", () => act(() => startJob(`${casePath()}/virtual-stent`, {
-  ...state.interval, stent_diameter_mm: Number($("stent-diameter").value),
+  proximal_arc_mm: state.interval?.proximal_arc_mm, distal_arc_mm: state.interval?.distal_arc_mm,
+  stent_diameter_mm: $("stent-diameter").valueAsNumber,
 }), $("simulation-notices"), "simulate"));
 $("simulations").addEventListener("change", event => {
   state.simulatedId = event.target.value;
   schedulePlot();
 });
 $("provenance").addEventListener("click", () => act(async () => {
+  if (!auditAvailable()) return;
+  const panel = $("audit-panel");
   const ledger = $("ledger");
-  if (!ledger.hidden) {
-    ledger.hidden = true;
+  if (!panel.hidden) {
+    panel.hidden = true;
+    $("provenance").setAttribute("aria-expanded", "false");
     return;
   }
   const context = session.capture();
   const record = await request(`${casePath()}/provenance`);
   session.assert(context);
-  const fields = [["Analysis version", context.version], ["Engine", record.engine_version],
-    ["Discrepancy model", record.discrepancy_version], ["Configuration hash", record.config_hash],
-    ["Recorded", record.timestamp_utc], ...Object.entries(record.input_hashes || {})];
-  ledger.replaceChildren();
-  for (const [name, value] of fields) {
-    if (typeof value !== "string" && typeof value !== "number") continue;
-    const dt = document.createElement("dt");
-    const dd = document.createElement("dd");
-    dt.textContent = name;
-    dd.textContent = value;
-    ledger.append(dt, dd);
+  const matches = (record?.analysis_version === undefined || record.analysis_version === context.version)
+    && (record?.case_id === undefined || record.case_id === context.caseId);
+  const { fields, incomplete } = auditFields(matches ? record : null);
+  ledger.replaceChildren(...fields.flatMap(([name, value]) => {
+    const term = document.createElement("dt");
+    const detail = document.createElement("dd");
+    term.textContent = name;
+    detail.textContent = value;
+    return [term, detail];
+  }));
+  if (incomplete) {
+    notices($("export-notices"), [{ severity: "info", user_message: fields.length
+      ? "Some provenance fields were missing or could not be displayed." : "Provenance is unavailable for this analysis." }]);
   }
-  ledger.hidden = false;
-}));
+  ledger.hidden = !fields.length;
+  panel.hidden = false;
+  $("provenance").setAttribute("aria-expanded", "true");
+}, $("export-notices")));
 $("report").addEventListener("click", () => act(async () => {
+  if (!auditAvailable()) return;
+  $("export-notices").replaceChildren();
   const context = session.capture();
-  const record = await request(`${casePath()}/report`);
+  const artifact = await request(`${casePath()}/report`, {}, "/api/v1", "artifact");
   session.assert(context);
-  if (record.analysis_version !== state.case.analysis_version) throw new Error("The report belongs to another analysis version.");
-  const url = URL.createObjectURL(new Blob([JSON.stringify(record, null, 2)], { type: "application/json" }));
+  if (!validReport(artifact?.record, context)) {
+    notices($("export-notices"), [{ severity: "info", user_message: "The service returned an invalid report for this analysis. No file was downloaded." }]);
+    return;
+  }
+  const url = URL.createObjectURL(artifact.blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${context.caseId}-analysis-v${record.analysis_version}.json`;
+  link.download = `${context.caseId.replace(/[^a-z0-9_.-]/gi, "_")}-analysis-v${context.version}.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }));

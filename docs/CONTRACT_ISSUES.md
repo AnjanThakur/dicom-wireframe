@@ -98,3 +98,16 @@ A rejected compute control stays blocked for the current context after a 409. Ch
 | CI-08, CI-13, CI-14, CI-18 | Open. No change to frozen API semantics. | Backend and contract owner clarification is still required. |
 
 Phase 1E retains two review items from Batch 1B: case badges may lag a polled job because they reflect the latest server case snapshot, and a persistent 409 action block needs review against real-backend reconciliation. Batch 1C did not broaden status polling or change conflict recovery.
+
+## Batch 1D disposition
+
+| Issue | Frontend disposition and remaining dependency |
+|---|---|
+| CI-06 | Normal-mode audit control shows supplied schema versions, safe opaque identifiers and record time. The panel identifies the captured analysis context and states the public lineage limitation. Invalid or missing fields are withheld with feedback. |
+| CI-12 | Stage V comparison requires explicit simulation labeling, compatible axes and valid parameter/curve arrays. The collection can contain valid and rejected records. Rejected records surface an integrity notice. |
+| CI-08 and CI-18 | Open. Public simulation records and audit artifacts lack acquisition lineage. Multi-acquisition simulation remains disabled. Client gating and filename association establish request context only. Backend provenance and job lineage still require owner clarification. |
+| CI-14 | Open. Nullable landing responses retain independently supplied residual/envelope fields without filling in missing clinical findings. |
+| CI-15 | Open. Diameter requires strictly greater than 0.5 mm and at most 6.0 mm. The owner still needs to correct the frozen OpenAPI bound syntax in a versioned specification. |
+| CI-16 | The report keeps the original JSON bytes, including its plotting arrays. Landing uses release-triggered sliders. Direct graph handles and vessel-region overlays remain Phase 5 design work. |
+
+Two fixture observations remain for contract-owner review. S13 lists a 60-sample simulated curve and the canonical baseline has 200 samples. Combining those responses triggers the axis-integrity guard. The canonical virtual fixture supplies the matching 200-sample axis for compatible replay. The live synthetic mock evaluates full-precision S0 limits. Exact inputs of 26.344–41.001 mm return false, whereas 26.343–41.002 mm and the exact supplied initial interval return true. S14 provides authoritative covering and short response examples at 33–48 mm and 38–43 mm. Browser replay covers both its exact pairs and the approximate UC06 examples. The client displays the server's decision for each response.

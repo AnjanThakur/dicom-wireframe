@@ -38,8 +38,13 @@ export function createApiClient(session, onUnauthorized, fetcher = fetch) {
       if (response.status === 204) return null;
       const contentType = response.headers.get('content-type') || '';
       if (responseType === 'image' && contentType.includes('image/png')) return response.blob();
-      if (responseType === 'json' && contentType.includes('application/json')) {
-        try { return await response.json(); }
+      if (['json', 'artifact'].includes(responseType) && contentType.includes('application/json')) {
+        try {
+          if (responseType === 'json') return await response.json();
+          const blob = await response.blob();
+          const jsonText = new TextDecoder('utf-8', { fatal: true }).decode(await blob.arrayBuffer());
+          return { blob, record: JSON.parse(jsonText) };
+        }
         catch { throw new RequestError(response, null, path, method); }
       }
       throw new RequestError(response, null, path, method);

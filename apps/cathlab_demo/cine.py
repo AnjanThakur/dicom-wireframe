@@ -18,7 +18,7 @@ WEB = ROOT / "web"
 PACKAGE = ROOT / "cine_package"
 REVIEW_FILES = {
     "session.mjs": "text/javascript", "api-client.mjs": "text/javascript",
-    "extraction-display.mjs": "text/javascript",
+    "extraction-display.mjs": "text/javascript", "result-integrity.mjs": "text/javascript",
     "job-poller.mjs": "text/javascript", "cine.js": "text/javascript", "cine.css": "text/css", "styles.css": "text/css",
 }
 

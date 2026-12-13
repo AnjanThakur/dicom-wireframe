@@ -12,7 +12,7 @@ Historical implementation inventory at the audit baseline: **5 missing**, **53 i
 
 ## Historical audit inventory
 
-The UC01–UC11 rows below preserve the original audit source references and dispositions. The latest executed criterion evidence is in the batch updates, including the current Batch 1C summary at the end.
+The UC01–UC11 rows below preserve the original audit source references and dispositions. Current criterion evidence is in the batch updates at the end.
 
 ## UC01 — case list and upload
 
@@ -314,3 +314,26 @@ The source behavior and specific browser assertions below supersede correspondin
 | Remaining | CI-08 acquisition lineage, CI-13 derived-state conflict, CI-14 nullable landing responses and CI-18 provenance lineage remain unresolved. | Phase 1E will review case status freshness, persistent 409 recovery and full end-to-end scenario coverage. Batch 1C uses the relevant numbered responses from S01–S09 and S15, without replaying every request in each original scenario. |
 
 The existing CI-08 rules still govern acquisition ownership where public job and artifact schemas offer no linkage. Synthetic browser replay does not validate a real DICOM, computation or SSO backend.
+
+## Current criterion progress after Batch 1D
+
+| Criterion | Delivered behavior and executed evidence |
+|---|---|
+| UC04-05 | Confirmed Batch 1C shows the supplied fractional position beside the selected TIC sample. The browser assertion compares exact fixture `arc_fraction` text. |
+| UC06-01 | Tests submit 26.344–41.001 mm and show the authoritative covering replay. An independent check of the unchanged mock returned false for those rounded inputs and true for 26.343–41.002 mm and the initial full-precision bounds. Contract-owner verification for rounded intervals remains pending. |
+| UC06-02 | The short 31.3–35.3 mm replay and unchanged mock check report false. Browser replay also checks both original S14 parameter sets. |
+| UC06-03 | S14 reason text appears beside the interval and the global error banner stays hidden. |
+| UC06-04 | Helper and browser checks reject inverted, negative and beyond-axis intervals at input/submission. Native range inputs also constrain editing. |
+| UC06-05, X02–X04 | Local preview moves without POSTs. The browser checks zero calls through 290 ms after release and one call after the 300 ms debounce. Baseline samples and fetch count stay unchanged. S14 checks residual/envelope updates, prior reordering/null replays remain green, and S13 exercises landing evaluation during Stage V. |
+| UC07-01 | Before results and after re-selection the controls are unavailable. With verified results, multi-acquisition cases still show a disabled simulation action and the ownership reason. |
+| UC07-02 | Browser and helper checks cover 0.5, 0.5001, 6.0 and 6.001 mm. The submission path validates the numeric interval and diameter. CI-15 remains open for the OpenAPI syntax. |
+| UC07-03 | S13 Queue and Complete replay, with deterministic Running stage and elapsed fields, verifies lifecycle display without percentages. |
+| UC07-04–05 | Browser checks solid baseline, dashed simulation and visible Simulated legend. Existing rendered-chart tests verify position-only hover and no numeric physiology vertical ticks. |
+| UC07-06 | Browser selects two compatible records by their supplied parameters and checks the selected curve and the record interval. Prior navigation/version tests remain green. |
+| UC07-07 | Invalid labels, incompatible axes, wrong array lengths, malformed rows and invalid collections are rejected with an integrity notice. S13's original 60-point overlay is rejected against the 200-point canonical baseline. Compatible comparison uses the canonical simulation fixture. |
+| UC11-01–03 | Browser opens the audit panel without test mode. Supplied audit fields, schema versions and opaque identifiers are checked. Null, path-like, nested, and stack content is withheld with notice. |
+| UC11-04 | Browser downloads `A-analysis-v1.json` and compares every byte against the served artifact. Mismatched top-level/nested analysis versions, conflicting case ID, invalid arrays and malformed JSON produce no file. HTTP 404, 403 and 503 use shared recovery. |
+| UC11-05 | Re-selection removes old audit fields. Browser intercepts valid late audit/report responses during case or acquisition changes. Earlier ownership tests remain green. |
+| UC11-06 | Audit panel exposes allowlisted traceability fields. The downloaded bytes retain contract-defined physiology plotting arrays. Browser checks the audit panel for prohibited values and previous chart restrictions. |
+
+S13 and S14 have focused interaction replays. The fixture observations and remaining backend dependencies are recorded in the contract issues. CI-08, CI-14, CI-15 and CI-18 remain open.

@@ -131,7 +131,16 @@
                 <div class="actions" id="result-tools" hidden>
                   <button type="button" class="primary" id="plan-stent" aria-expanded="false" aria-controls="stent-card">Plan stent</button>
                   <button type="button" class="secondary" id="report">Download report</button>
+                  <button type="button" class="secondary" id="provenance" aria-controls="audit-panel" aria-expanded="false">View provenance</button>
                 </div>
+                <div id="export-notices" class="notices" role="status"></div>
+                <div id="simulation-integrity" class="notices" role="status"></div>
+                <section id="audit-panel" class="user-details" aria-labelledby="audit-title" hidden>
+                  <h3 id="audit-title">Audit and traceability</h3>
+                  <p class="hint" id="analysis-version"></p>
+                  <p class="hint">The service supplies these audit identifiers. Acquisition lineage cannot be independently verified.</p>
+                  <dl id="ledger" class="ledger" hidden></dl>
+                </section>
                 <details id="result-details" class="user-details" hidden>
                   <summary>More results</summary>
                   <div class="actions plot-tabs" aria-label="Chart view">
@@ -151,15 +160,17 @@
               <div class="card-content" id="stent-panel">
                 <div class="landing">
                   <label for="proximal">Stent start <output id="proximal-value" for="proximal"></output></label>
-                  <input type="range" id="proximal" step="0.001">
+                  <input type="range" id="proximal" min="0" step="0.001">
                   <label for="distal">Stent end <output id="distal-value" for="distal"></output></label>
                   <input type="range" id="distal" step="0.001">
                 </div>
+                <p id="landing-clearance" class="hint" hidden></p>
                 <div id="landing-notices" class="notices" role="status"></div>
                 <div class="actions virtual-actions">
                   <label for="stent-diameter">Stent diameter (mm)<input id="stent-diameter" type="number" value="3" min="0.5" max="6" step="any"></label>
                   <button id="simulate" class="primary" type="button">Simulate</button>
                 </div>
+                <p id="simulation-lineage" class="hint" hidden>Simulation acquisition ownership cannot be verified when this case has multiple acquisitions.</p>
                 <label for="simulations" id="simulation-field" hidden>Compare<select id="simulations"><option value="">Baseline only</option></select></label>
                 <div id="simulation-notices" class="notices" role="status"></div>
               </div>
@@ -168,11 +179,6 @@
         </div>
       </div>
     <footer id="test-tools" hidden>
-      <div class="actions">
-        <span class="hint" id="analysis-version"></span>
-        <button type="button" class="secondary small" id="provenance">View provenance</button>
-      </div>
-      <dl id="ledger" class="ledger" hidden></dl>
       <details id="developer" hidden>
         <summary>Test scenarios</summary>
         <form id="scenario-form" class="actions">

@@ -1,6 +1,6 @@
 # Progress and verification
 
-Updated 2026-12-11 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514706a3e760b5e785d7ace`, branch `main`. The audit sections below are historical. Batches 1A through 1C modify frontend behavior, orchestration and module serving. The frozen API, fixtures, original resources and improved mock remain unchanged. Batch 1B is checkpointed in `5ff14d3`. Batch 1C is in the working tree for review.
+Updated 2026-12-13 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514706a3e760b5e785d7ace`, branch `main`. The audit sections below are historical. Batches 1A through 1D modify frontend behavior, orchestration and module serving. Batch 1C is checkpointed in `6fd96f0`. Batch 1D is in the working tree for review. The frozen API, fixtures, original resources and improved mock match the checkpoint.
 
 ## Phase tracker
 
@@ -8,7 +8,7 @@ Updated 2026-12-11 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514
 |---|---|---|
 | 0 Discovery/audit/planning | Complete for available material | Six documents; all 11 UCs mapped individually; code/contract/scenario review; baseline suites and HTTP smoke; limited browser walkthrough |
 | Original package/wireframe comparison | Complete | Original ZIP compared in place; 70 original criteria covered; all six PDF pages visually reviewed |
-| 1 Frozen-contract compliance | Batches 1A through 1C implemented | Batch 1D onward pending; CI-08 and backend lineage clarifications remain open |
+| 1 Frozen-contract compliance | Batches 1A through 1D implemented | Batch 1E pending. CI-08 and backend lineage clarifications remain open. |
 | 2 Professional viewer | Not started | Stable state ownership and shared transform |
 | 3 Vessel interaction | Not started | Viewer transform/draft history |
 | 4 Linked visualization | Not started | Shared selected arc and tested geometry |
@@ -259,3 +259,34 @@ Modified `cine.js`, `cine.html`, and `cine.css` for numbered reference landmarks
 5. With the manual server stopped, run `npm run test:browser -- extraction-results.spec.cjs` for fixture-based outcome replay. Optional screenshot refresh uses `$env:CINE_CAPTURE_BATCH_1C='1'` in PowerShell before running that command.
 
 CI-08, CI-13, CI-14 and CI-18 still need backend or contract-owner decisions. Phase 1E retains case status freshness, persistent 409 recovery and full scenario acceptance. The pixel checks confirm display registration against the synthetic fixture. They do not validate anatomical detection or establish clinical readiness. Batch 1D is pending review.
+
+## Batch 1D audit, report and simulation integrity
+
+Batch 1C was checkpointed locally in `6fd96f0`. The original ZIP and PDF were excluded. Batch 1C's TIC arc fraction was confirmed from the render path and the exact-value browser assertion.
+
+The results workspace now includes normal-mode provenance. The audit panel displays supplied schema versions, identifiers and timestamps through a display allowlist. Report export validates required data and context before downloading the original HTTP response bytes. Stage V guards enforce verified baseline ownership, bounds, declared simulation labeling and exact axis compatibility. Landing sliders update a local preview and show the server's clearance and notices after a debounced release.
+
+### Verification
+
+- All 13 Python regression tests passed.
+- All 22 Node geometry, ownership, extraction and integrity tests passed, including 4 new tests.
+- All 68 Chromium tests passed in 4.3 minutes, including 9 new tests. Across Python, Node and Chromium, all 90 existing and 13 new tests passed.
+- Static package validation and official HTTP smoke passed. All six application JavaScript routes returned HTTP 200 with JavaScript content types. The ZIP and PDF hashes match the audit record, and the frozen bundled package has no changes relative to the checkpoint.
+- Byte-for-byte report equality was verified with a synthetic JSON response containing a UTF-8 BOM, tabs, a trailing CRLF and clinical plotting arrays. Shared missing, access and unavailable service paths were replayed.
+- An additional HTTP check exported the unchanged mock's seeded case after Stage B completed. The report contained 18,421 bytes and 200 curve samples. The job and both report analysis versions matched, and the frontend validator accepted the artifact.
+
+### Synthetic screenshots
+
+- [Normal-mode provenance](screenshots/batch-1d-provenance.png)
+- [Landing-zone evaluation](screenshots/batch-1d-landing.png)
+- [Virtual-stent comparison](screenshots/batch-1d-simulation.png)
+
+### Manual review
+
+1. Start `.\.venv\Scripts\python.exe -m apps.cathlab_demo.cine --port 8766` and open [the local workspace](http://127.0.0.1:8766/). Open the seeded synthetic case and run **Analyze**.
+2. Open **View provenance**. Check the analysis context, supplied schema versions and opaque identifiers. Select **Download report** and check the case/version filename and the top-level and nested versions in the downloaded JSON.
+3. Open **Plan stent**. Move the interval sliders, check the local shade and release to evaluate. Use about 26–42 mm for a covering interval in the seeded mock case. Try 31.3–35.3 mm for the inline non-covering response.
+4. Run two simulations at different valid diameters. While a job is active, check its server stage and time and move the landing sliders. Switch the comparison parameter set and verify the persistent Simulated label and dashed line.
+5. Stop the manual server and run `npm run test:browser -- result-integrity.spec.cjs` for deterministic failure, stale-response and fixture replay. Use `$env:CINE_CAPTURE_BATCH_1D='1'` to refresh the screenshots.
+
+CI-08, CI-13, CI-14, CI-15 and CI-18 remain open. Phase 1E retains case-status freshness, persistent 409 reconciliation, full scenario acceptance and fixture follow-up.

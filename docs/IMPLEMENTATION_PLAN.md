@@ -1,6 +1,6 @@
 # Implementation plan
 
-Baseline: 2026-12-10, commit `60a5aa322bc1af243514706a3e760b5e785d7ace`. Phase 0 is complete and Batch 1A has explicit user approval. Batches 1A through 1C are implemented. Batch 1D and later work remain pending. Original ZIP comparison and six-page visual wireframe review are complete; no mandatory acceptance changes were found.
+Baseline: 2026-12-10, commit `60a5aa322bc1af243514706a3e760b5e785d7ace`. Phase 0 and Batches 1A through 1D are implemented. Batch 1E and later work remain pending. The original ZIP comparison and six-page wireframe review confirmed the mandatory acceptance criteria.
 
 ## Proposed first development phase: mandatory compliance
 
@@ -75,3 +75,5 @@ Conservative CI-08 controls are part of this batch, not a contract amendment: un
 Batch 1B delivered case status, lifecycle display, advisory pre-check, zero-based frame indexing, and endpoint-specific recovery. See the matrix and progress record for executed evidence. Provenance remains in the existing synthetic test footer until Batch 1D; this batch tests ownership through that existing access path. Original mock metadata/job IDs are not repaired here. No layout redesign or medical calculations were introduced.
 
 Batch 1C linked detector-pixel landmarks to their displayed key, kept chart data in supplied units, and completed extraction and outcome display for the scoped scenarios. Phase 1E retains case-status freshness and persistent 409 recovery review. The current criterion evidence and backend dependencies are recorded in the requirements matrix and contract issues.
+
+Batch 1D adds normal-mode audit access and validates the current report before exporting its original bytes. Stage V requires a verified current baseline, a valid interval and compatible public records. Landing evaluation uses release-triggered sliders and displays the server's clearance and notices. Phase 1E retains the frozen fixture discrepancies recorded in the contract issues. Direct graph dragging and vessel-region overlays remain Phase 5 work.

@@ -59,6 +59,7 @@
 .ledger { display: grid; grid-template-columns: minmax(72px, .6fr) minmax(0, 1.4fr); gap: 5px 9px; font-size: 12px; }
 .ledger dt { font-weight: 650; }
 .ledger dd { margin: 0; overflow-wrap: anywhere; }
+#audit-title { margin: 0 0 6px; font-size: 14px; color: var(--ink); }
 #developer summary { cursor: pointer; }
 #developer form { margin-block: 6px; }
 @media (max-width: 715px) {
