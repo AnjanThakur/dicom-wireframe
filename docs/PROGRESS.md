@@ -1,6 +1,6 @@
 # Progress and verification
 
-Updated 2026-12-11 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514706a3e760b5e785d7ace`, branch `main`. The audit sections below are historical. Batches 1A and 1B modify frontend behavior, orchestration and module serving; the frozen API, fixtures, original resources and improved mock remain unchanged. All changes are uncommitted.
+Updated 2026-12-11 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514706a3e760b5e785d7ace`, branch `main`. The audit sections below are historical. Batches 1A through 1C modify frontend behavior, orchestration and module serving. The frozen API, fixtures, original resources and improved mock remain unchanged. Batch 1B is checkpointed in `5ff14d3`. Batch 1C is in the working tree for review.
 
 ## Phase tracker
 
@@ -8,7 +8,7 @@ Updated 2026-12-11 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514
 |---|---|---|
 | 0 Discovery/audit/planning | Complete for available material | Six documents; all 11 UCs mapped individually; code/contract/scenario review; baseline suites and HTTP smoke; limited browser walkthrough |
 | Original package/wireframe comparison | Complete | Original ZIP compared in place; 70 original criteria covered; all six PDF pages visually reviewed |
-| 1 Frozen-contract compliance | Batches 1A and 1B implemented | Batch 1C onward pending; CI-08 and backend lineage clarifications remain open |
+| 1 Frozen-contract compliance | Batches 1A through 1C implemented | Batch 1D onward pending; CI-08 and backend lineage clarifications remain open |
 | 2 Professional viewer | Not started | Stable state ownership and shared transform |
 | 3 Vessel interaction | Not started | Viewer transform/draft history |
 | 4 Linked visualization | Not started | Shared selected arc and tested geometry |
@@ -225,4 +225,37 @@ The browser tests verify criterion evidence in the matrix. Network, SSO and HTTP
 4. Use a synthetic upload to try the pre-check. Verify the advisory label, completion state and continued vessel selection after an advisory failure. Browser tests simulate that failure and the rest of the HTTP error paths.
 5. Stop the manual server and run `npm run test:browser` for deterministic recovery and race coverage. For specific paths run `npm run test:browser -- status-recovery.spec.cjs`.
 
-Implementation ends at Batch 1B for review.
+## Batch 1C extraction and physiology visualization
+
+Batch 1B is checkpointed in local commit `5ff14d3`. The checkpoint includes the reviewed implementation, tests, planning documents and synthetic before/after screenshots. The original resources were excluded and the commit was created locally.
+
+Modified `cine.js`, `cine.html`, and `cine.css` for numbered reference landmarks, TIC metadata and quality, initial landing interval, supported result fields, and outcome-specific rendering. `cine.py` serves the new `extraction-display.mjs` module. Added Node adapter tests (`extraction-display.test.mjs`), browser replay tests (`extraction-results.spec.cjs`) and eight synthetic screenshots. The earlier request ownership, polling and error recovery modules were preserved.
+
+### Verification results
+
+- Python mock/live regression tests: 13 passed.
+- Existing Node geometry and ownership tests: 16 passed.
+- New display adapter helper tests: 2 passed.
+- Chromium regression and display suite: 59 passed in 3.5 minutes (39 existing and 20 new). Across Python, Node and Chromium, all 68 existing and 22 new tests passed.
+- Supplied static validation and HTTP smoke passed. All five JS asset routes returned 200 and JavaScript content types. Frozen bundle and mock diff versus checkpoint is empty. Original handoff ZIP and wireframe SHA-256 values match the audit record.
+
+### Synthetic screenshots
+
+- [Reference-frame landmarks](screenshots/batch-1c-landmarks.png)
+- [Diameter and linked pointer marker](screenshots/batch-1c-diameter.png)
+- [TIC with degraded sample metadata](screenshots/batch-1c-tic.png)
+- [Physiology, confidence band and initial landing interval](screenshots/batch-1c-physiology.png)
+- [Neutral no-call](screenshots/batch-1c-no_call.png)
+- [Partial result](screenshots/batch-1c-partial_result.png)
+- [Complete-indeterminate](screenshots/batch-1c-indeterminate.png)
+- [Stage A hard stop](screenshots/batch-1c-hard-stop.png)
+
+### Manual review
+
+1. Start `.\.venv\Scripts\python.exe -m apps.cathlab_demo.cine --port 8766` and open `http://127.0.0.1:8766/`.
+2. Open the synthetic case from **Cases**. On reference frame 16, open **Landmarks** and match the numbered points to the supplied kind and ID. Resize the window. Move off the reference frame and confirm the overlay disappears.
+3. Open **More results** and select **Diameter**, then hover over a plotted point to see the linked image marker. Select **Contrast over time**, switch samples, and inspect the metrics and quality.
+4. Run **Analyze**. Inspect the baseline, confidence band, and initial landing interval before opening **Plan stent**. The vertical axis has no numeric physiology labels. Hover shows distance in mm only.
+5. With the manual server stopped, run `npm run test:browser -- extraction-results.spec.cjs` for fixture-based outcome replay. Optional screenshot refresh uses `$env:CINE_CAPTURE_BATCH_1C='1'` in PowerShell before running that command.
+
+CI-08, CI-13, CI-14 and CI-18 still need backend or contract-owner decisions. Phase 1E retains case status freshness, persistent 409 recovery and full scenario acceptance. The pixel checks confirm display registration against the synthetic fixture. They do not validate anatomical detection or establish clinical readiness. Batch 1D is pending review.

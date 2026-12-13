@@ -8,7 +8,11 @@ Status describes implementation, not certification: **Implemented** = code path 
 
 Evidence: **JS** = [cine.js](../apps/cathlab_demo/web/cine.js), **HTML** = [cine.html](../apps/cathlab_demo/web/cine.html), **CSS** = [cine.css](../apps/cathlab_demo/web/cine.css), **MOCK** = [mock_server/main.py](../apps/cathlab_demo/cine_package/mock_server/main.py). Numbers are baseline source lines. **M1-M10** = existing passing mock methods in [PROGRESS.md](PROGRESS.md); those are direct Python endpoint-function tests. Browser evidence is a limited manual walkthrough, not an automated suite.
 
-Implementation inventory: **5 missing**, **53 implemented**, **11 partial**, **1 unverified**. Total **70**. These are criterion-level source findings, not percentages of clinical readiness.
+Historical implementation inventory at the audit baseline: **5 missing**, **53 implemented**, **11 partial**, **1 unverified**. Total **70**. These are criterion-level source findings, not percentages of clinical readiness.
+
+## Historical audit inventory
+
+The UC01–UC11 rows below preserve the original audit source references and dispositions. The latest executed criterion evidence is in the batch updates, including the current Batch 1C summary at the end.
 
 ## UC01 — case list and upload
 
@@ -289,3 +293,24 @@ The entries below update the applicable audit rows. They record specific asserti
 | X08, X09 | Verified against synthetic responses | Configured SSO redirect preserves return path and query. Unavailable login clears the workspace. 403 hides inaccessible case from the current session, including when access is revoked during use. Late mutation errors from another case are ignored. |
 
 S03 and S04 advisory behavior and S10/S17 lifecycle/ordering have focused synthetic checks. This batch does not execute every original scenario end to end. See the earlier scenario matrix for pending evidence.
+
+## Current criterion progress after Batch 1C
+
+The source behavior and specific browser assertions below supersede corresponding historical findings. Batch 1A and 1B sections remain the current evidence for ownership, polling, status and recovery. Full product acceptance and real-backend validation remain pending.
+
+| Criteria | Implemented source behavior | Executed or remaining acceptance evidence |
+|---|---|---|
+| UC04-01–02, X01 | Native detector pixels, reference frame and dimension guards, numbered ordinal-to-supplied-landmark key. Fall back from absent landmark index to nearest existing projected point by supplied arc fraction. Invalid points break the path. | Pixel checks against the synthetic frame, screenshot coordinate checks at two viewport sizes and DPR 1/2, unrelated-frame and version/case/series switching. This does not certify anatomical accuracy. |
+| UC04-03 | Plot supplied arc and diameter without transforms on sample values. Null and invalid samples produce gaps. | Browser checks exact arrays, rendered mm titles, real pointer hover and highlighted image pixels. Browser and helper checks cover absent geometry, invalid arrays and isolated gaps. |
+| UC04-04–07 | Sample kind, supplied arc fraction, quality text and distinct styling. Convert the supplied frame/timebase to seconds. Omit unavailable timing fields. | Browser checks actual time and normalized intensity axes, exact samples and times, selection, good/degraded/missing quality and null/omitted timings. |
+| UC05-01–02 | Plot supplied physiology arrays and confidence bounds behind the baseline. | S01/S02 browser replay checks visible paths, exact arrays, bound order and fill. |
+| UC05-03–06 | Unitless loss axis with numeric y ticks hidden. Position-only hover on baseline and simulation. | Browser checks SVG titles, ticks, legends and hover text. Report/provenance content is outside this display test. |
+| UC05-07, X02–04 | Initial backend interval visible immediately. Existing landing evaluation, debounce and stale-response guard retained. | S01/S02 assert the rendered landing shape before opening the plan. Landing replay and original ownership tests verify updates and latest-release ownership. |
+| UC05-08 | Residual and envelope display supported fields independently. Explicit false is labeled false. Null and omitted fields produce no clinical inference. | S09 and synthetic landing replay verify partial data, independent fields and intact curves. Residual-only partial replay verifies independent display without a curve. CI-14 remains open at the API boundary. |
+| UC08-01–06 | Neutral no-call label and original valid output capabilities. | S08 checks visible curve and supplied envelope, neutral styling, absence of failure/retry presentation and available planning. |
+| UC09-01–05, X12 | Verbatim reasons and prominent hard-stop style. Extraction chain remains blocked until superseded. Hashgate uses infrastructure styling. | S05/S06/S15 fixture replay checks exact text and disabled downstream actions. S05 verifies persistence after revisit and while editing, and removal only after accepted version change. |
+| UC09-06–08 | Stage B failure shows the supplied reasons and leaves Stage A data available. | S07 replays the failure and renders diameter and TIC afterward. S12 adds neutral terminal infrastructure timeout alongside the existing submission-level 503 test. |
+| X06 | Complete-indeterminate stays terminal and displays available reasons. New analysis opens a draft trace. | Synthetic replay checks no results fetch, neutral notice, absent physiology/simulation, and no automatic job submission from the new-analysis control. |
+| Remaining | CI-08 acquisition lineage, CI-13 derived-state conflict, CI-14 nullable landing responses and CI-18 provenance lineage remain unresolved. | Phase 1E will review case status freshness, persistent 409 recovery and full end-to-end scenario coverage. Batch 1C uses the relevant numbered responses from S01–S09 and S15, without replaying every request in each original scenario. |
+
+The existing CI-08 rules still govern acquisition ownership where public job and artifact schemas offer no linkage. Synthetic browser replay does not validate a real DICOM, computation or SSO backend.

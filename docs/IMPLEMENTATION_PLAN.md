@@ -1,6 +1,6 @@
 # Implementation plan
 
-Baseline: 2026-12-10, commit `60a5aa322bc1af243514706a3e760b5e785d7ace`. Phase 0 is complete and Batch 1A has explicit user approval. Batches 1A and 1B are implemented. Batch 1C and later work remain pending. Original ZIP comparison and six-page visual wireframe review are complete; no mandatory acceptance changes were found.
+Baseline: 2026-12-10, commit `60a5aa322bc1af243514706a3e760b5e785d7ace`. Phase 0 is complete and Batch 1A has explicit user approval. Batches 1A through 1C are implemented. Batch 1D and later work remain pending. Original ZIP comparison and six-page visual wireframe review are complete; no mandatory acceptance changes were found.
 
 ## Proposed first development phase: mandatory compliance
 
@@ -73,3 +73,5 @@ Delivered minimal ES module extraction, immutable operation ownership, navigatio
 Conservative CI-08 controls are part of this batch, not a contract amendment: unknown active jobs block acquisition actions while polling their case-level state; unassociated completed jobs do not activate physiology; extraction requires its actual series ID. Multi-acquisition simulation is disabled pending record lineage support. Do not claim CI-08 resolved or persist associations across reload without a verified contract mechanism.
 
 Batch 1B delivered case status, lifecycle display, advisory pre-check, zero-based frame indexing, and endpoint-specific recovery. See the matrix and progress record for executed evidence. Provenance remains in the existing synthetic test footer until Batch 1D; this batch tests ownership through that existing access path. Original mock metadata/job IDs are not repaired here. No layout redesign or medical calculations were introduced.
+
+Batch 1C linked detector-pixel landmarks to their displayed key, kept chart data in supplied units, and completed extraction and outcome display for the scoped scenarios. Phase 1E retains case-status freshness and persistent 409 recovery review. The current criterion evidence and backend dependencies are recorded in the requirements matrix and contract issues.

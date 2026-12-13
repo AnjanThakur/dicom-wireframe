@@ -71,6 +71,7 @@
                   <button type="button" class="secondary small" id="reference-frame" hidden>Show trace</button>
                 </div>
                 <p id="precheck-advisory" class="hint" hidden></p>
+                <details id="landmark-key" hidden><summary>Landmarks</summary><ol></ol></details>
                 <div id="precheck-notices" class="notices"></div>
                 <div id="acquisition-notices" class="notices" role="status"></div>
                 <details id="image-details" class="user-details" hidden>
@@ -113,6 +114,7 @@
                 <div class="result-action" id="result-action">
                   <p class="hint" id="plot-empty"></p>
                   <div class="actions">
+                    <button id="new-analysis" class="secondary" type="button" hidden>New analysis</button>
                     <button id="precheck" class="primary" type="button" hidden>Check image</button>
                     <button id="run-extraction" class="primary" type="button" hidden>Analyze</button>
                     <button id="run-analysis" class="primary" type="button" hidden>Analyze</button>
@@ -122,10 +124,10 @@
                 <div id="jobs" class="job-list" aria-live="polite"></div>
                 <label for="transit-sample" id="transit-field" hidden>Sample<select id="transit-sample"></select></label>
                 <div id="cine-chart" aria-label="Vessel profile chart" hidden></div>
+                <div id="transit-meta" class="transit-meta" hidden></div>
                 <p class="hint" id="plot-note" hidden></p>
                 <p class="hint" id="plot-position" hidden></p>
                 <p class="hint" id="no-call" hidden>No confident classification</p>
-                <div id="result-notices" class="notices" role="status"></div>
                 <div class="actions" id="result-tools" hidden>
                   <button type="button" class="primary" id="plan-stent" aria-expanded="false" aria-controls="stent-card">Plan stent</button>
                   <button type="button" class="secondary" id="report">Download report</button>

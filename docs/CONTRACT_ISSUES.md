@@ -86,3 +86,15 @@ Mutation timeouts can leave an unknown server outcome. The client deduplicates p
 | CI-08 and CI-18 | Open. Public job and simulation acquisition association, and backend report/provenance lineage, still require owner clarification. |
 
 A rejected compute control stays blocked for the current context after a 409. Changing case or acquisition, or starting a new trace, clears that context. A new simulation interval or diameter can clear a simulation-specific conflict. The mutation is never replayed automatically.
+
+## Batch 1C disposition
+
+| Issue | Delivered behavior | Evidence or dependency |
+|---|---|---|
+| CI-04 | Numbered reference-frame landmarks and supplied kind/ID key. Diameter gaps remain gaps. TIC quality, fraction and optional metrics display independently. | Synthetic pixel registration at DPR 1/2 and letterboxing, exact plotted arrays, real hover registration and synthetic TIC quality replay. |
+| CI-05 | Initial landing band rendered on first physiology chart. | Both happy response tiers assert the actual Plotly shape before opening planning. |
+| CI-09 | Complete-indeterminate stays distinct from Failed, displays reasons and offers new vessel selection. Stage B failures preserve Stage A, while Stage A hard stops block the old chain. | Synthetic indeterminate replay and original S05/S06/S07/S15 terminal payloads. |
+| CI-10 | Show supported residual/envelope fields only. Explicit false prints false; null or absent fields do not imply a negative finding. | S08/S09 and optional-field replays. No-call supported capabilities remain enabled. |
+| CI-08, CI-13, CI-14, CI-18 | Open. No change to frozen API semantics. | Backend and contract owner clarification is still required. |
+
+Phase 1E retains two review items from Batch 1B: case badges may lag a polled job because they reflect the latest server case snapshot, and a persistent 409 action block needs review against real-backend reconciliation. Batch 1C did not broaden status polling or change conflict recovery.

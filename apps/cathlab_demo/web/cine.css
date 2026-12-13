@@ -82,3 +82,10 @@
 .case-state[data-state="results_available"], .case-state[data-state="extraction_complete"] { background: #dcf5ea; color: #164c3c; }
 .case-state[data-archived="true"] { background: #e4e4e7; color: #41414a; border: 1px dashed #767680; }
 #upload-notices { flex-basis: 100%; }
+
+#landmark-key { font-size: .85rem; color: var(--subtle); }
+#landmark-key ol { columns: 2; padding-inline-start: 1.25rem; }
+.transit-meta { padding: 8px 10px; background: #eef7f4; border-inline-start: 4px solid #258078; border-radius: 5px; }
+.transit-meta p { margin: 2px 0; font-size: .85rem; }
+.transit-meta[data-quality="degraded"] { background: #fff5df; border-inline-start-color: #aa741f; }
+.transit-meta[data-quality="missing"] { background: #edf0f4; border-inline-start-color: #637283; }

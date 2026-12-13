@@ -1,3 +1,4 @@
+import { landmarksAtPixels, pixelPoint, sampledValues, validAxis } from './extraction-display.mjs';
 import { createSession, StaleOperation } from './session.mjs';
 import { createApiClient, json } from './api-client.mjs';
 import { createJobPoller, terminal } from './job-poller.mjs';
@@ -93,7 +94,17 @@ const unknownActive = () => state.jobs.some(job => job.case_id === state.case?.c
 
 const casePath = () => `/cases/${encodeURIComponent(state.case.case_id)}`;
 const seriesPath = () => `${casePath()}/series/${encodeURIComponent(state.series.series_id)}`;
-const eligible = () => Boolean(state.results?.curve && state.results.outcome_status !== "indeterminate");
+const eligible = () => {
+  const curve = state.results?.curve;
+  return state.results?.outcome_status !== "indeterminate" && Boolean(sampledValues(curve?.arc_length_mm, curve?.delta_p));
+};
+const landingAvailable = () => eligible() && validInterval(state.interval);
+function validInterval(interval) {
+  return Number.isFinite(interval?.proximal_arc_mm) && Number.isFinite(interval?.distal_arc_mm)
+    && interval.distal_arc_mm > interval.proximal_arc_mm;
+}
+const hashgateFailed = () => state.jobs.some(job => job.analysis_version === state.case?.analysis_version
+  && job.status === 'Failed' && job.reasons?.some(reason => reason.code === 'PERSIST.STARTUP_HASH_MISMATCH'));
 const currentJobs = () => state.jobs.filter(jobBound);
 const latest = type => currentJobs().find(job => job.type === type);
 const active = type => currentJobs().some(job => job.type === type && !terminal.has(job.status));
@@ -139,11 +150,11 @@ function message(text = "", error = false) {
   $("notice").hidden = !text;
 }
 
-function notices(container, entries = []) {
+function notices(container, entries = [], neutral = false) {
   container.replaceChildren(...entries.map(reason => {
     const box = document.createElement("div");
     const infrastructure = reason.origin === "system" || reason.code === "PERSIST.STARTUP_HASH_MISMATCH";
-    box.className = `notice ${infrastructure ? "info" : reason.severity || "info"}`;
+    box.className = `notice ${infrastructure || neutral ? "info" : reason.severity || "info"}`;
     for (const text of [reason.user_message, reason.remediation].filter(Boolean)) {
       const paragraph = document.createElement("p");
       paragraph.textContent = text;
@@ -278,10 +289,13 @@ function renderCaseStatus(node, record) {
   node.dataset.archived = String(record.archived);
 }
 
-const formatStatus = status => (status || "").replaceAll("_", " ");
+const formatStatus = status => typeof status === "string" ? status.replaceAll("_", " ") : "";
 
 function clearOutputs() {
   chart.hidden = true;
+  $("landmark-key").hidden = true;
+  $("transit-meta").hidden = true;
+  $("plot-note").hidden = true;
   clearTimeout(landingTimer);
   evaluationSequence += 1;
   Object.assign(state, { extraction: null, results: null, evaluation: null, interval: null,
@@ -304,7 +318,7 @@ function resetSeries(series) {
   $("branch-group-field").hidden = true;
   drawFrame();
   $("frame-message").hidden = true;
-  for (const id of ["selection-notices", "upload-notices", "create-notices", "acquisition-notices", "result-notices", "analysis-action-notices"]) $(id).replaceChildren();
+  for (const id of ["selection-notices", "upload-notices", "create-notices", "acquisition-notices", "analysis-action-notices"]) $(id).replaceChildren();
   clearOutputs();
 }
 
@@ -358,7 +372,7 @@ async function refresh(epoch, showReference = false) {
   const a = state.jobs.find(job => job.analysis_version === version && job.type === 'stage_a');
   const newestB = state.jobs.find(job => job.analysis_version === version && job.type === 'stage_b');
   const b = newestB && jobBound(newestB) ? newestB : null;
-  if (state.results && !b) {
+  if (state.results && !(b?.status === 'Complete' && b.outcome?.status !== 'indeterminate')) {
     invalidateOperations();
     clearOutputs();
     return refresh(state.epoch, showReference);
@@ -368,16 +382,17 @@ async function refresh(epoch, showReference = false) {
     if (!current()) return false;
     if (data.analysis_version === version && data.series_id === context.seriesId) {
       state.extraction = data;
-      if (showReference) setFrame(data.reference_frame_index);
+      if (showReference && Number.isInteger(data.reference_frame_index)) setFrame(data.reference_frame_index);
     }
   }
   // Public jobs have no acquisition ID. Only a locally submitted Stage B is bound.
-  if (b?.status === 'Complete' && b.outcome?.has_curve && chainKnown() && !state.results) {
+  if (b?.status === 'Complete' && b.outcome?.status !== 'indeterminate'
+    && (b.outcome?.has_curve || b.outcome?.has_residual || b.outcome?.has_envelope) && chainKnown() && !state.results) {
     const data = await request(`${path}/results?version=${version}`);
     if (!current()) return false;
     if (data.analysis_version === version) {
       state.results = data;
-      state.interval = { ...data.landing_interval };
+      state.interval = data.landing_interval ? { ...data.landing_interval } : null;
       state.view = 'results';
     }
   }
@@ -404,14 +419,14 @@ function watch(job) { poller.watch(job, session.capture()); }
 
 async function startJob(path, body) {
   const context = session.capture();
-  if (!context.caseId || !context.seriesId || context.archived || unknownActive()) return null;
+  if (!context.caseId || !context.seriesId || context.archived || unknownActive() || hashgateFailed() || isHardStop(latest("stage_a"))) return null;
   const type = body.type || (path.endsWith('/precheck') ? 'precheck' : 'stage_v');
   if (type !== 'stage_v' && active(type)) return latest(type);
   const duplicate = currentJobs().find(job => job.type === 'stage_v' && !terminal.has(job.status)
     && JSON.stringify(submittedParams.get(job.job_id)) === JSON.stringify(body));
   if (type === 'stage_v' && duplicate) return duplicate;
   if (type === 'stage_b' && !chainKnown()) return null;
-  if (type === 'stage_v' && (!eligible() || state.case.series.length !== 1)) return null;
+  if (type === 'stage_v' && (!landingAvailable() || state.case.series.length !== 1)) return null;
   const job = await request(path, json(body));
   session.assert(context);
   if (job.case_id !== context.caseId || job.analysis_version !== context.version || job.type !== type) {
@@ -488,23 +503,55 @@ function setFrame(index) {
 
 function drawFrame(image) {
   ink.clearRect(0, 0, viewer.width, viewer.height);
+  const legend = $("landmark-key");
+  legend.hidden = true;
   if (!image) return;
   ink.drawImage(image, 0, 0);
-  const geometry = state.extraction?.reference_frame_index === state.frame
-    ? state.extraction.vessel_geometry_display : null;
-  if (geometry) {
+  const { width, height } = viewer;
+  const extraction = state.extraction;
+  const geometry = extraction?.reference_frame_index === state.frame
+    && extraction.frame_size_px?.[0] === width && extraction.frame_size_px?.[1] === height
+    ? extraction.vessel_geometry_display : null;
+  if (Array.isArray(geometry?.centerline_px)) {
     ink.beginPath();
-    for (const [index, point] of geometry.centerline_px.entries()) {
-      if (index === 0) ink.moveTo(point.x_px, point.y_px);
-      else ink.lineTo(point.x_px, point.y_px);
+    let connected = false;
+    for (const point of geometry.centerline_px) {
+      if (!pixelPoint(point, width, height)) { connected = false; continue; }
+      if (connected) ink.lineTo(point.x_px, point.y_px);
+      else ink.moveTo(point.x_px, point.y_px);
+      connected = true;
     }
     ink.strokeStyle = "#66ead5";
     ink.lineWidth = 2;
     ink.stroke();
-    if (state.hoveredArc !== null) {
+    const landmarks = landmarksAtPixels(geometry, width, height);
+    if (landmarks.length) {
+      ink.font = "bold 10px Segoe UI, sans-serif";
+      landmarks.forEach(({ point }, index) => {
+        dot(point.x_px, point.y_px, "#ffd58a", 4);
+        ink.strokeStyle = "#172f3d";
+        ink.fillStyle = "#fff4d9";
+        const label = String(index + 1);
+        ink.strokeText(label, point.x_px + 6, point.y_px - 4);
+        ink.fillText(label, point.x_px + 6, point.y_px - 4);
+      });
+      const list = legend.querySelector("ol");
+      if (legend.dataset.content !== JSON.stringify(landmarks)) {
+        legend.dataset.content = JSON.stringify(landmarks);
+        list.replaceChildren(...landmarks.map(({ kind, id }) => {
+          const item = document.createElement("li");
+          item.textContent = `${formatStatus(kind)} · ${id}`;
+          return item;
+        }));
+      }
+      legend.querySelector("summary").textContent = `Landmarks · reference frame ${state.frame}`;
+      legend.hidden = false;
+    }
+    if (state.hoveredArc !== null && validAxis(geometry.arc_length_mm)
+      && geometry.arc_length_mm.length === geometry.centerline_px.length) {
       const index = geometry.arc_length_mm.findIndex(arc => arc >= state.hoveredArc);
       const point = geometry.centerline_px[index];
-      if (point) dot(point.x_px, point.y_px, "#fff2a7", 5);
+      if (pixelPoint(point, width, height)) dot(point.x_px, point.y_px, "#fff2a7", 5);
     }
   }
   if (state.seedFrame === state.frame) {
@@ -583,6 +630,9 @@ function jobRow(job) {
   const caption = document.createElement("span");
   caption.textContent = `${(jobBound(job) || job.type === "precheck" && session.associated(job)) ? titles[job.type] : "Case job (acquisition unverified)"} · ${jobStatus(job)}`;
   row.append(caption);
+  const indeterminate = job.status === "Complete" && job.outcome?.status === "indeterminate";
+  if (indeterminate) row.dataset.outcome = "indeterminate";
+  if (indeterminate) caption.textContent += " · Indeterminate";
   if (!terminal.has(job.status)) {
     const button = document.createElement("button");
     button.type = "button";
@@ -602,7 +652,11 @@ function jobRow(job) {
   }
   const reasons = document.createElement("div");
   reasons.className = "notices";
-  notices(reasons, job.reasons);
+  const supplied = job.reasons || [];
+  const knownCodes = new Set(supplied.map(reason => reason.code));
+  const registered = (job.outcome?.reason_codes || []).filter(code => !knownCodes.has(code))
+    .map(code => state.registry[code]).filter(Boolean);
+  notices(reasons, [...supplied, ...registered], indeterminate);
   row.append(reasons);
   return row;
 }
@@ -653,12 +707,15 @@ function render() {
   $("run-analysis").hidden = !extraction || Boolean(results) || tracing() || running
     || b?.status === "Complete" || record.archived;
   $("run-extraction").disabled = conflicts.has("run-extraction") || unknownActive() || !writable() || !state.compute || !series || !selectionReady
-    || Boolean(extraction) || active("stage_a") || active("stage_b") || isHardStop(a);
+    || Boolean(extraction) || active("stage_a") || active("stage_b") || isHardStop(a) || hashgateFailed();
   $("run-analysis").disabled = conflicts.has("run-analysis") || unknownActive() || !chainKnown() || !writable() || !state.compute || !extraction || active("stage_b")
-    || b?.status === "Complete" || isHardStop(a);
-  $("result-label").hidden = results?.outcome_status !== "partial";
-  $("result-label").textContent = "Partial result";
-  $("result-action").hidden = (eligible() && !tracing()) || running;
+    || b?.status === "Complete" || isHardStop(a) || hashgateFailed();
+  const indeterminate = b?.status === "Complete" && b.outcome?.status === "indeterminate";
+  $("new-analysis").hidden = !indeterminate || tracing() || record.archived || running;
+  $("new-analysis").disabled = !writable() || hashgateFailed();
+  $("result-label").hidden = (results?.outcome_status !== "partial" && !indeterminate) || tracing();
+  $("result-label").textContent = indeterminate ? "Indeterminate" : "Partial result";
+  $("result-action").hidden = (Boolean(results) && !tracing()) || running;
   $("plot-empty").textContent = unknownActive() ? "An existing job has no verified acquisition association. Waiting for its final status."
     : !series ? "Upload an angiogram to see results."
     : !checked() ? "Check the image before tracing."
@@ -666,8 +723,8 @@ function render() {
     : isHardStop(a) ? "Edit the trace or choose another image."
     : b?.outcome?.status === "indeterminate" ? "No usable result is available."
     : "Review the trace, then select Analyze.";
-  $("result-tools").hidden = !eligible() || tracing();
-  $("plan-stent").disabled = record.archived;
+  $("result-tools").hidden = !eligible() || tracing() || hashgateFailed();
+  $("plan-stent").disabled = record.archived || !landingAvailable() || hashgateFailed();
   $("provenance").disabled = !eligible() || state.busy;
   $("report").disabled = !eligible() || state.busy;
   renderFrameControls();
@@ -678,32 +735,35 @@ function render() {
 
 function renderResults() {
   const { extraction, results } = state;
-  $("result-meta").hidden = !eligible();
   const result = state.evaluation || results;
-  $("no-call").hidden = !eligible() || tracing() || result?.residual?.category !== "no_call";
-  $("result-details").hidden = !extraction || tracing();
-  $("residual").textContent = result?.residual?.category === "no_call" ? "No confident classification"
-    : formatStatus(result?.residual?.category) || "Unavailable";
-  $("envelope").textContent = !result?.envelope ? "Unavailable"
-    : [result.envelope.modifiable_edge === true ? "Modifiable edge" : "Modifiable edge absent",
-      result.envelope.lever].filter(Boolean).join(" · ");
-  notices($("result-notices"), (latest("stage_b")?.reasons || []).filter(reason => reason.severity === "warning"));
+  const category = result?.residual?.category;
+  const residual = ["in_stent_focal", "edge", "diffuse"].includes(category) ? formatStatus(category) : "";
+  const envelope = result?.envelope;
+  const modifiable = typeof envelope?.modifiable_edge === "boolean" ? String(envelope.modifiable_edge) : "";
+  const lever = ["proximal", "distal", "both"].includes(envelope?.lever) ? envelope.lever : "";
+  $("no-call").hidden = !result || tracing() || category !== "no_call";
+  $("result-details").hidden = !(extraction || result) || tracing();
+  $("residual").textContent = residual;
+  $("residual").parentElement.hidden = !residual;
+  $("envelope").textContent = [modifiable && `Modifiable edge · ${modifiable}`, lever && `Lever · ${lever}`].filter(Boolean).join(" / ");
+  $("envelope").parentElement.hidden = !modifiable && !lever;
+  $("result-meta").hidden = !(residual || modifiable || lever);
   for (const tab of tabs) {
     tab.disabled = tab.dataset.view !== "results" && !extraction;
     tab.setAttribute("aria-pressed", String(tab.dataset.view === state.view));
   }
-  const transit = state.view === "transit" && extraction;
-  $("transit-field").hidden = !transit;
-  if (transit) {
-    $("transit-sample").replaceChildren(...extraction.transit_display.samples.map((sample, i) =>
-      new Option(`Point ${i + 1} · ${formatStatus(sample.kind)}`, i)));
+  const samples = Array.isArray(extraction?.transit_display?.samples) ? extraction.transit_display.samples : [];
+  $("transit-field").hidden = state.view !== "transit" || !samples.length;
+  if (!$("transit-field").hidden) {
+    $("transit-sample").replaceChildren(...samples.map((sample, i) =>
+      new Option([`Sample ${i + 1}`, formatStatus(sample?.kind)].filter(Boolean).join(" · "), i)));
     $("transit-sample").value = state.sample;
   }
   schedulePlot();
 }
 
 function renderLanding() {
-  const allowed = eligible() && state.planOpen && !tracing();
+  const allowed = landingAvailable() && state.planOpen && !tracing();
   $("stent-card").hidden = !allowed;
   $("plan-stent").setAttribute("aria-expanded", String(allowed));
   $("plan-stent").textContent = allowed ? "Hide stent plan" : "Plan stent";
@@ -749,8 +809,9 @@ async function renderPlot() {
     const shapes = [];
     let note = "";
     let axisX = "Distance along vessel (mm)";
-    let axisY = "Relative pressure loss";
+    let axisY = "Relative loss distribution";
     $("plot-position").hidden = true;
+    $("transit-meta").hidden = true;
     const line = (name, x, y, color, hovertemplate, dash = "solid") => ({
       name, x, y, hovertemplate, type: "scatter", mode: "lines",
       line: { color, width: 2.5, dash }, connectgaps: false,
@@ -763,40 +824,45 @@ async function renderPlot() {
     if (isResults && eligible()) {
       const curve = results.curve;
       const hover = "%{x:.1f} mm<extra></extra>";
-      if (curve.ci_low?.length && curve.ci_high?.length) {
-        data.push({ x: curve.arc_length_mm, y: curve.ci_low, type: "scatter", mode: "lines",
+      const lower = sampledValues(curve.arc_length_mm, curve.ci_low);
+      const upper = sampledValues(curve.arc_length_mm, curve.ci_high);
+      if (lower && upper) {
+        data.push({ x: curve.arc_length_mm, y: lower, type: "scatter", mode: "lines",
           line: { width: 0 }, hoverinfo: "skip", showlegend: false });
-        data.push({ x: curve.arc_length_mm, y: curve.ci_high, type: "scatter", mode: "lines",
+        data.push({ x: curve.arc_length_mm, y: upper, type: "scatter", mode: "lines",
           line: { width: 0 }, fill: "tonexty", fillcolor: "#315d9926", hoverinfo: "skip", showlegend: false });
       }
-      data.push(line("Baseline", curve.arc_length_mm, curve.delta_p, "#315d99", hover));
+      data.push(line("Baseline", curve.arc_length_mm, sampledValues(curve.arc_length_mm, curve.delta_p), "#315d99", hover));
       const record = state.simulations.find(item => item.virtual_stent_id === state.simulatedId);
       if (record) {
         data.push(line("Simulated", record.simulated_curve.arc_length_mm,
           record.simulated_curve.delta_p, "#08736b", hover, "dash"));
       }
-      if (state.planOpen || record) {
-        const span = record && !state.planOpen ? record.params : interval;
+      const span = record && !state.planOpen ? record.params : interval;
+      if (validInterval(span)) {
         shapes.push({ type: "rect", xref: "x", yref: "paper", x0: span.proximal_arc_mm,
           x1: span.distal_arc_mm, y0: 0, y1: 1, fillcolor: "#08736b19",
           line: { color: "#08736b80", width: 1 }, layer: "below" });
       }
-    } else if (view === "diameter" && geometry) {
+    } else if (view === "diameter" && extraction) {
       axisY = "Vessel diameter (mm)";
-      data.push(line("Diameter", geometry.arc_length_mm, geometry.diameter_mm, "#315d99",
-        "%{x:.1f} mm · %{y:.2f} mm<extra></extra>"));
-      note = `Anatomy overlay uses reference frame ${extraction.reference_frame_index}.`;
+      const diameter = sampledValues(geometry?.arc_length_mm, geometry?.diameter_mm);
+      if (diameter) {
+        data.push(line("Diameter", geometry.arc_length_mm, diameter, "#315d99",
+          "%{x:.1f} mm · %{y:.2f} mm<extra></extra>"));
+        note = `Anatomy overlay uses reference frame ${extraction.reference_frame_index}.`;
+      } else note = "Diameter samples unavailable.";
     } else if (view === "transit" && extraction) {
       const transit = extraction.transit_display;
-      const sample = transit.samples[state.sample];
+      const sample = transit?.samples?.[state.sample];
       axisX = "Time (s)";
       axisY = "Normalized contrast intensity";
-      data.push(line("Contrast intensity", transit.frame_indices.map(index => index / transit.fps),
-        sample.tic, "#315d99", "%{x:.2f} s · %{y:.2f}<extra></extra>"));
-      const timing = [["Arrival", sample.arrival_s], ["Time to peak", sample.time_to_peak_s],
-        ["Mean transit time", sample.mean_transit_time_s]]
-        .filter(([, value]) => Number.isFinite(value)).map(([label, value]) => `${label} ${value.toFixed(2)} s`);
-      note = [formatStatus(sample.kind), formatStatus(sample.quality), ...timing].filter(Boolean).join(" · ");
+      const times = Array.isArray(transit?.frame_indices) && Number.isFinite(transit.fps) && transit.fps > 0
+        ? transit.frame_indices.map(index => Number.isInteger(index) && index >= 0 ? index / transit.fps : NaN) : [];
+      const tic = sample?.quality === "missing" ? null : sampledValues(times, sample?.tic);
+      if (tic) data.push(line("Contrast intensity", times, tic, "#315d99", "%{x:.2f} s · %{y:.2f}<extra></extra>"));
+      else note = "No intensity samples available.";
+      renderTransitMeta(sample);
     }
     chart.hidden = !data.length;
     $("plot-note").textContent = note;
@@ -807,8 +873,7 @@ async function renderPlot() {
       paper_bgcolor: "#fff", plot_bgcolor: "#f5fafa", font: { color: "#365460", size: 11 },
       showlegend: isResults, legend: { orientation: "h", x: 0, y: 1.2 },
       xaxis: { title: { text: axisX }, fixedrange: true, gridcolor: "#dbe6e9" },
-      yaxis: { title: { text: axisY }, fixedrange: true, showticklabels: !isResults, gridcolor: "#dbe6e9",
-        ...(isResults ? { range: [0, 1.03] } : {}) },
+      yaxis: { title: { text: axisY }, fixedrange: true, showticklabels: !isResults, gridcolor: "#dbe6e9" },
       shapes, hovermode: "closest",
     }, { displayModeBar: false, responsive: true, displaylogo: false });
     if (!session.owns(context)) { chart.hidden = true; schedulePlot(); return; }
@@ -830,15 +895,34 @@ async function renderPlot() {
       plotEvents = true;
     }
   } catch {
-    message("The profile chart could not be displayed.", true);
+    if (session.owns(context)) message("The profile chart could not be displayed.", true);
   } finally {
     chartRendering = false;
     if (chartDirty) schedulePlot();
   }
 }
 
+function renderTransitMeta(sample) {
+  const panel = $("transit-meta");
+  const quality = ["good", "degraded", "missing"].includes(sample?.quality) ? sample.quality : "";
+  panel.dataset.quality = quality;
+  const fields = [
+    ["Sample kind", formatStatus(sample?.kind)],
+    ["Arc fraction", Number.isFinite(sample?.arc_fraction) ? String(sample.arc_fraction) : ""],
+    ["Quality", quality ? quality[0].toUpperCase() + quality.slice(1) : ""],
+    ...[["Arrival time", sample?.arrival_s], ["Time to peak", sample?.time_to_peak_s], ["Mean transit time", sample?.mean_transit_time_s]]
+      .filter(([, value]) => Number.isFinite(value)).map(([label, value]) => [label, `${value} s`]),
+  ].filter(([, value]) => value !== "");
+  panel.replaceChildren(...fields.map(([label, value]) => {
+    const item = document.createElement("p");
+    item.textContent = `${label} · ${value}`;
+    return item;
+  }));
+  panel.hidden = !fields.length;
+}
+
 function updateInterval() {
-  if (!eligible() || !writable()) return;
+  if (!landingAvailable() || !writable() || hashgateFailed()) return;
   evaluationSequence += 1;
   conflicts.delete("simulate");
   clearTimeout(landingTimer);
@@ -852,7 +936,7 @@ function updateInterval() {
 }
 
 function evaluateLanding() {
-  if (!eligible() || !writable()) return;
+  if (!landingAvailable() || !writable() || hashgateFailed()) return;
   clearTimeout(landingTimer);
   const context = session.capture();
   const epoch = state.epoch;
@@ -948,7 +1032,7 @@ $("branch-options").addEventListener("toggle", event => {
   $("seed-kind").value = "vessel";
   $("branch-group-field").hidden = true;
 });
-$("edit-selection").addEventListener("click", () => {
+function editSelection() {
   invalidateOperations();
   state.editBackup = { marks: state.marks, seedFrame: state.seedFrame, accepted: state.accepted };
   state.marks = [];
@@ -956,7 +1040,9 @@ $("edit-selection").addEventListener("click", () => {
   state.accepted = false;
   render();
   loadFrame();
-});
+}
+$("edit-selection").addEventListener("click", editSelection);
+$("new-analysis").addEventListener("click", editSelection);
 $("cancel-selection").addEventListener("click", () => {
   Object.assign(state, state.editBackup, { editBackup: null });
   $("selection-notices").replaceChildren();
