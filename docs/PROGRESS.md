@@ -1,6 +1,6 @@
 # Progress and verification
 
-Updated 2026-12-13 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514706a3e760b5e785d7ace`, branch `main`. The audit sections below are historical. Phase 3 is checkpointed locally in `9b1b683`. Phase 4 is in the working tree for review. The frozen API, fixtures, original resources and improved mock are unchanged.
+Updated 2026-12-13 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514706a3e760b5e785d7ace`, branch `main`. The audit sections below are historical. Phase 3 is checkpointed locally in `9b1b683`; Phase 4 in `8856931`. Phase 5 is in the working tree for review. The frozen API, fixtures, original resources and improved mock are unchanged.
 
 ## Phase tracker
 
@@ -11,8 +11,8 @@ Updated 2026-12-13 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514
 | 1 Frozen-contract compliance | Batch 1E reviewed | Synthetic frontend acceptance is conditional. See the criterion matrix and open lineage, envelope and fixture issues. |
 | 2 Professional viewer | Provisionally accepted | Bounded playback, shared source transform, display controls and expanded viewer. |
 | 3 Vessel interaction | Provisionally accepted | Individual edits, bounded history, transformed drag and accepted-state ownership. |
-| 4 Linked visualization | Implemented for review | Shared sampled position, transient hover, persistent selection and spatial TIC/landmark navigation. |
-| 5 Stent interaction | Not started | Linked region/landing lifecycle |
+| 4 Linked visualization | Provisionally accepted | Clean 156-test rerun and local checkpoint `8856931`. |
+| 5 Stent interaction | Implemented for review | 166 distinct tests passed; direct interval handles, exact evaluation identity and reference-region overlay. |
 | 6 UI/UX improvements | Not started | Verified behavior and wireframe availability |
 | 7 Architecture/performance | Not started | Small module seams begin in Phase 1; broader extraction later |
 | 8 Full acceptance/regression | Not started | Browser tests start in Phase 1; complete scenario evidence still pending |
@@ -330,3 +330,11 @@ Phase 3 was checkpointed locally as `9b1b683`. Phase 4 adds shared persistent an
 All 148 existing tests have passing evidence. The eight new Phase 4 tests comprise three helpers and five browser cases. The full browser run passed 105 tests and found two new test-code errors. After correction all five linked cases passed in a focused rerun. Python passed 13 tests and Node passed 36. Static validation, official HTTP smoke, all 14 JS assets and frozen-resource integrity passed.
 
 [Architecture, evidence, screenshots and manual review](PHASE_4_ACCEPTANCE.md)
+
+## Phase 5 landing and stent planning
+
+Before implementation all 156 tests passed in a clean consolidated run. Phase 4 was checkpointed locally as `8856931`. Phase 5 adds graph boundary controls, synchronous release evaluation state, exact reset, and proposed-versus-simulated reference-frame overlays.
+
+The full browser run passed 114 tests in 7.7 minutes. A subsequent eight-case interval run passed and adds one distinct reselection/raster cleanup case; seven are repeats. Node passed 38 tests and Python passed 13, giving 166 distinct passing tests (115 browser, 38 Node, 13 Python). The Phase 4 prerequisite had all 156 tests pass before changes. Static validation, official HTTP smoke, all 16 JS routes and the served contract byte comparison passed. Package diff is empty and original ZIP/PDF hashes are unchanged. Phase 6 was not started.
+
+[Acceptance report and manual review](PHASE_5_ACCEPTANCE.md)

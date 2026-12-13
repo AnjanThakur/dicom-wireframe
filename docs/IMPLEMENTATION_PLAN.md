@@ -1,6 +1,6 @@
 # Implementation plan
 
-The initial audit baseline was `60a5aa322bc1af243514706a3e760b5e785d7ace` on 2026-12-10. The owner conditionally accepted Phase 1 synthetic behavior and provisionally accepted Phases 2 and 3. Phase 4 linked visualization is implemented for review. Phase 5 remains pending. [Phase 4 acceptance](PHASE_4_ACCEPTANCE.md)
+The initial audit baseline was `60a5aa322bc1af243514706a3e760b5e785d7ace` on 2026-12-10. The owner conditionally accepted Phase 1 synthetic behavior and provisionally accepted Phases 2–4. Phase 4 has a clean 156-test checkpoint in `8856931`. Phase 5 interval interaction is implemented for review; Phase 6 remains pending. [Phase 5 acceptance](PHASE_5_ACCEPTANCE.md)
 
 ## Proposed first development phase: mandatory compliance
 
@@ -84,4 +84,6 @@ The separately checkpointed Phase 1 correction extended representative error-env
 
 Phase 3 separates accepted selection, draft, drag preview, focus and bounded history. It reuses the Phase 2 transform and the existing API and session boundaries. Bidirectional graph synchronization and landing graph handles remain separately scoped.
 
-Phase 3 was provisionally accepted and checkpointed as `9b1b683`. Phase 4 adds the shared spatial selection and read-only inspection. Nearest-sample mapping, conservative ambiguity rejection, persistent graph interaction and supplied TIC fractions are documented in Phase 4 acceptance. Phase 5 remains pending.
+Phase 3 was provisionally accepted and checkpointed as `9b1b683`. Phase 4 adds the shared spatial selection and read-only inspection. Nearest-sample mapping, conservative ambiguity rejection, persistent graph interaction and supplied TIC fractions are documented in Phase 4 acceptance. Phase 5 was subsequently approved and implemented as described below.
+
+Phase 4 was provisionally accepted after a clean 156-test rerun and checkpointed as `8856931`. Phase 5 adds graph boundary controls, separate evaluation identity and the reference-frame region overlay. Phase 6 remains pending owner review.

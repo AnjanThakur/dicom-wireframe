@@ -172,7 +172,12 @@
                 <button id="recheck-analysis" class="secondary small" type="button" hidden>Check analysis status</button>
                 <div id="jobs" class="job-list" aria-live="polite"></div>
                 <label for="transit-sample" id="transit-field" hidden>Sample<select id="transit-sample"></select></label>
-                <div id="cine-chart" aria-label="Vessel profile chart" hidden></div>
+                <div id="chart-stage" class="chart-stage">
+                  <div id="cine-chart" aria-label="Vessel profile chart" hidden></div>
+                  <button type="button" class="interval-handle" data-boundary="proximal_arc_mm" hidden>P</button>
+                  <button type="button" class="interval-handle" data-boundary="distal_arc_mm" hidden>D</button>
+                </div>
+                <p id="interval-overlay-label" class="hint" hidden></p>
                 <div id="transit-meta" class="transit-meta" hidden></div>
                 <p class="hint" id="plot-note" hidden></p>
                 <p class="hint" id="plot-position" hidden></p>
@@ -214,6 +219,8 @@
                   <input type="range" id="distal" step="any">
                 </div>
                 <p id="landing-clearance" class="hint" hidden></p>
+                <div class="actions"><span id="evaluation-status" role="status"></span><button id="reset-interval" type="button" class="secondary small">Reset initial interval</button></div>
+                <p id="simulation-interval" class="hint" hidden></p>
                 <div id="landing-notices" class="notices" role="status"></div>
                 <div class="actions virtual-actions">
                   <label for="stent-diameter">Stent diameter (mm)<input id="stent-diameter" type="number" value="3" min="0.5" max="6" step="any"></label>

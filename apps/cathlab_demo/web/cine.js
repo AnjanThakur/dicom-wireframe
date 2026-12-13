@@ -1,4 +1,4 @@
-import { sampledValues } from './extraction-display.mjs';
+import { sampledValues, validAxis } from './extraction-display.mjs';
 import { createSession, StaleOperation } from './session.mjs';
 import { createApiClient, json } from './api-client.mjs';
 import { createJobPoller, terminal } from './job-poller.mjs';
@@ -10,6 +10,8 @@ import { paintFrame, paintOverlay } from './viewer-overlay.mjs';
 import { acceptedSelection, createAnnotationEditor, pointKey } from './annotation-editing.mjs';
 import { attachAnnotationPointer } from './annotation-pointer.mjs';
 import { atArc, createLinkedSelection, fractionArc, fromImage, vesselSamples } from './linked-selection.mjs';
+import { attachIntervalHandles } from './interval-interaction.mjs';
+import { paintInterval } from './interval-overlay.mjs';
 const $ = id => document.getElementById(id);
 const titles = { precheck: "Image check", stage_a: "Preparing the vessel", stage_b: "Analysis", stage_v: "Simulation" };
 const inaccessibleCases = new Set();
@@ -31,6 +33,11 @@ const state = {
 };
 let landingTimer;
 let evaluationSequence = 0;
+let initialInterval = null;
+let evaluatedInterval = null;
+let pendingEvaluation = null;
+let intervalStatus = "";
+let boundaryHandles = null;
 let invalidLandingPreview = false;
 let chartRendering = false;
 let chartDirty = false;
@@ -119,6 +126,8 @@ const poller = createJobPoller({ request: (...args) => request(...args),
   },
 });
 function invalidateOperations() {
+  boundaryHandles?.cancel();
+  pendingEvaluation = null;
   linked.clear();
   cancelAnnotationGesture();
   annotations.cancel();
@@ -393,6 +402,9 @@ async function refreshCaseBadge(context) {
 const formatStatus = status => typeof status === "string" ? status.replaceAll("_", " ") : "";
 
 function clearOutputs() {
+  boundaryHandles?.cancel();
+  initialInterval = evaluatedInterval = pendingEvaluation = null;
+  intervalStatus = "";
   linked.bind(null);
   $("linked-panel").hidden = true;
   chart.hidden = true;
@@ -508,6 +520,9 @@ async function refresh(epoch, showReference = false) {
       && (data.curve === null ? !b.outcome.has_curve : validCurve(data.curve))) {
       state.results = data;
       state.interval = data.landing_interval ? { ...data.landing_interval } : null;
+      initialInterval = state.interval ? { ...state.interval } : null;
+      evaluatedInterval = null;
+      intervalStatus = "Initial interval · supplied baseline";
       state.view = 'results';
     } else {
       notices($("analysis-action-notices"), [{ severity: "info", user_message: "The service returned results that could not be verified for this analysis." }]);
@@ -671,6 +686,9 @@ function drawFrame(image) {
     && extraction.frame_size_px?.[0] === width && extraction.frame_size_px?.[1] === height
     ? extraction.vessel_geometry_display : null;
   const selection = annotations.draft || annotations.accepted;
+  if (geometry && intervalGeometryCompatible() && state.planOpen && landingAvailable()) paintInterval(ink, geometry, state.interval);
+  const simulation = state.simulations.find(item => item.virtual_stent_id === state.simulatedId);
+  if (geometry && intervalGeometryCompatible() && simulation) paintInterval(ink, geometry, simulation.params, true);
   const landmarks = paintOverlay(ink, { width, height, geometry,
     marks: selection?.frame === state.frame ? annotations.visiblePoints() : [],
     accepted: Boolean(annotations.accepted && !annotations.draft), hoveredArc: linked.current?.arc ?? state.hoveredArc,
@@ -893,6 +911,7 @@ function chooseLinked(arc, persistent, metadata = {}) {
 }
 
 function updateLinked() {
+  boundaryHandles?.sync();
   const value = linkedSamples().length ? linked.current : null;
   const panel = $("linked-panel");
   panel.hidden = !value;
@@ -917,6 +936,13 @@ function updateLinked() {
   if (shownImage) drawFrame(shownImage);
   if (chartRendering || chart.hidden || !chart.layout || !window.Plotly) return;
   const shapes = (chart.layout.shapes || []).filter(shape => shape.name !== "linked-position");
+  const intervalShape = shapes.find(shape => shape.type === "rect" && shape.name !== "simulated-interval");
+  if (intervalShape && landingAvailable()) {
+    const simulated = state.simulations.find(item => item.virtual_stent_id === state.simulatedId);
+    const span = simulated && !state.planOpen ? simulated.params : state.interval;
+    intervalShape.x0 = span.proximal_arc_mm;
+    intervalShape.x1 = span.distal_arc_mm;
+  }
   if (value && state.view !== "transit") {
     const axis = chart.data?.find(trace => trace.name === (state.view === "diameter" ? "Diameter" : "Baseline"))?.x;
     if (Array.isArray(axis) && value.arc >= axis[0] && value.arc <= axis.at(-1)) shapes.push({
@@ -939,9 +965,12 @@ $("viewer-surface").addEventListener("click", event => {
   if (sample) chooseLinked(sample.arc, true);
 }, { signal: viewerEvents.signal });
 
-function renderResults() {
+function renderResults(replot = true) {
   const { extraction, results } = state;
-  const result = state.evaluation || results;
+  const evaluationCurrent = evaluatedInterval && state.interval
+    && evaluatedInterval.proximal_arc_mm === state.interval.proximal_arc_mm
+    && evaluatedInterval.distal_arc_mm === state.interval.distal_arc_mm;
+  const result = evaluationCurrent ? state.evaluation : (intervalStatus && intervalStatus !== "Initial interval · supplied baseline" ? null : results);
   const category = result?.residual?.category;
   const residual = ["in_stent_focal", "edge", "diffuse"].includes(category) ? formatStatus(category) : "";
   const envelope = result?.envelope;
@@ -965,7 +994,7 @@ function renderResults() {
       new Option([`Sample ${i + 1}`, formatStatus(sample?.kind)].filter(Boolean).join(" · "), i)));
     $("transit-sample").value = state.sample;
   }
-  schedulePlot();
+  if (replot) schedulePlot();
 }
 
 function renderLanding() {
@@ -973,6 +1002,14 @@ function renderLanding() {
   $("stent-card").hidden = !allowed;
   $("plan-stent").setAttribute("aria-expanded", String(allowed));
   $("plan-stent").textContent = allowed ? "Hide stent plan" : "Plan stent";
+  $("interval-overlay-label").hidden = !allowed && !state.simulatedId;
+  $("interval-overlay-label").textContent = [allowed && "Proposed landing interval · orange P/D endpoints",
+    state.simulatedId && "Simulated interval · purple dashed segment"].filter(Boolean).join(" / ");
+  $("evaluation-status").textContent = intervalStatus;
+  $("reset-interval").disabled = !landingEditable() || !initialInterval;
+  const simulation = state.simulations.find(item => item.virtual_stent_id === state.simulatedId);
+  $("simulation-interval").hidden = !simulation;
+  $("simulation-interval").textContent = simulation ? `Simulated interval · ${simulation.params.proximal_arc_mm}–${simulation.params.distal_arc_mm} mm · Ø ${simulation.params.stent_diameter_mm} mm` : "";
   if (!allowed) return;
   const { proximal_arc_mm: prox, distal_arc_mm: dist } = state.interval;
   const axis = state.results.curve.arc_length_mm;
@@ -1003,6 +1040,17 @@ function schedulePlot() {
   if (chartRendering) return;
   chartRendering = true;
   requestAnimationFrame(renderPlot);
+}
+
+function intervalGeometryCompatible() {
+  const geometryAxis = state.extraction?.vessel_geometry_display?.arc_length_mm;
+  const resultAxis = state.results?.curve?.arc_length_mm;
+  return validAxis(geometryAxis) && validAxis(resultAxis)
+    && geometryAxis[0] === resultAxis[0] && geometryAxis.at(-1) === resultAxis.at(-1);
+}
+
+function intervalGraphEligible() {
+  return state.view === "results" ? eligible() : state.view === "diameter" && intervalGeometryCompatible();
 }
 
 let plotEvents = false;
@@ -1052,6 +1100,9 @@ async function renderPlot() {
           x1: span.distal_arc_mm, y0: 0, y1: 1, fillcolor: "#08736b19",
           line: { color: "#08736b80", width: 1 }, layer: "below" });
       }
+      if (record && state.planOpen) shapes.push({ name: "simulated-interval", type: "rect", xref: "x", yref: "paper",
+        x0: record.params.proximal_arc_mm, x1: record.params.distal_arc_mm, y0: 0, y1: 1,
+        fillcolor: "#8a4eab0a", line: { color: "#8a4eab", width: 1, dash: "dash" }, layer: "below" });
     } else if (view === "diameter" && extraction) {
       axisY = "Vessel diameter (mm)";
       const diameter = sampledValues(geometry?.arc_length_mm, geometry?.diameter_mm);
@@ -1072,6 +1123,9 @@ async function renderPlot() {
       else note = "No intensity samples available.";
       renderTransitMeta(sample);
     }
+    if (view === "diameter" && intervalGraphEligible() && landingAvailable()) shapes.push({ type: "rect", xref: "x", yref: "paper",
+      x0: interval.proximal_arc_mm, x1: interval.distal_arc_mm, y0: 0, y1: 1,
+      fillcolor: "#08736b19", line: { color: "#08736b80", width: 1 }, layer: "below" });
     chart.hidden = !data.length;
     $("plot-note").textContent = note;
     $("plot-note").hidden = !note;
@@ -1080,14 +1134,15 @@ async function renderPlot() {
       margin: { t: isResults ? 35 : 10, l: 61, r: 18, b: 42 }, height: 228,
       paper_bgcolor: "#fff", plot_bgcolor: "#f5fafa", font: { color: "#365460", size: 11 },
       showlegend: isResults, legend: { orientation: "h", x: 0, y: 1.2 },
-      xaxis: { title: { text: axisX }, fixedrange: true, gridcolor: "#dbe6e9" },
+      xaxis: { title: { text: axisX }, fixedrange: true, gridcolor: "#dbe6e9",
+        range: data[0]?.x?.length ? [data[0].x[0], data[0].x.at(-1)] : undefined },
       yaxis: { title: { text: axisY }, fixedrange: true, showticklabels: !isResults, gridcolor: "#dbe6e9" },
       shapes, hovermode: "closest",
     }, { displayModeBar: false, responsive: true, displaylogo: false });
     if (!session.owns(context)) { chart.hidden = true; schedulePlot(); return; }
     if (!plotEvents) {
       chart.on("plotly_hover", event => {
-        if (state.view === "transit" || tracing()) return;
+        if (state.view === "transit" || tracing() || boundaryHandles?.dragging) return;
         const arc = event.points[0]?.x;
         if (!Number.isFinite(arc)) return;
         chooseLinked(arc, false);
@@ -1097,7 +1152,7 @@ async function renderPlot() {
         updateLinked();
       });
       chart.on("plotly_click", event => {
-        if (state.view !== "transit") chooseLinked(event.points[0]?.x, true);
+        if (state.view !== "transit" && !boundaryHandles?.dragging) chooseLinked(event.points[0]?.x, true);
       });
       plotEvents = true;
     }
@@ -1135,6 +1190,8 @@ function updateInterval() {
   conflicts.delete("simulate");
   clearTimeout(landingTimer);
   state.evaluation = null;
+  evaluatedInterval = pendingEvaluation = null;
+  intervalStatus = "Draft · not evaluated";
   $("landing-notices").replaceChildren();
   const preview = {
     proximal_arc_mm: $("proximal").valueAsNumber, distal_arc_mm: $("distal").valueAsNumber,
@@ -1143,7 +1200,8 @@ function updateInterval() {
   if (!invalidLandingPreview) state.interval = preview;
   $("landing-clearance").hidden = true;
   renderLanding();
-  renderResults();
+  renderResults(false);
+  updateLinked();
 }
 
 function evaluateLanding() {
@@ -1155,25 +1213,76 @@ function evaluateLanding() {
   const path = `${casePath()}/landing-zone`;
   const { proximal_arc_mm, distal_arc_mm } = state.interval;
   const interval = { proximal_arc_mm, distal_arc_mm };
+  pendingEvaluation = { context, interval, sequence };
+  intervalStatus = "Waiting to evaluate";
+  renderLanding();
   landingTimer = setTimeout(async () => {
+    if (!session.owns(context) || sequence !== evaluationSequence) return;
+    intervalStatus = "Evaluating interval";
+    renderLanding();
     try {
       const evaluated = await request(path, json(interval));
-      if (!session.owns(context) || epoch !== state.epoch || sequence !== evaluationSequence) return;
-      if (!evaluated || typeof evaluated !== "object") {
+      if (!session.owns(context) || epoch !== state.epoch || sequence !== evaluationSequence
+        || pendingEvaluation?.sequence !== sequence || state.interval.proximal_arc_mm !== interval.proximal_arc_mm
+        || state.interval.distal_arc_mm !== interval.distal_arc_mm) return;
+      if (!evaluated || typeof evaluated !== "object" || Array.isArray(evaluated)
+        || (evaluated.interval && (evaluated.interval.proximal_arc_mm !== interval.proximal_arc_mm
+          || evaluated.interval.distal_arc_mm !== interval.distal_arc_mm))) {
+        pendingEvaluation = null;
+        intervalStatus = "Evaluation unavailable";
+        renderLanding();
         notices($("landing-notices"), [{ severity: "info", user_message: "The service returned an invalid interval evaluation." }]);
         return;
       }
       state.evaluation = evaluated;
+      evaluatedInterval = { ...interval };
+      pendingEvaluation = null;
+      intervalStatus = "Evaluated interval";
       const clearance = evaluated.interval?.clears_focal;
       $("landing-clearance").hidden = typeof clearance !== "boolean";
       $("landing-clearance").textContent = `Clears focal region · ${clearance === true ? "Yes" : "No"}`;
       notices($("landing-notices"), Array.isArray(evaluated.notices) ? evaluated.notices : []);
+      renderLanding();
       renderResults();
     } catch (error) {
-      if (session.owns(context) && epoch === state.epoch && sequence === evaluationSequence) await recover(error, $("landing-notices"));
+      if (session.owns(context) && epoch === state.epoch && sequence === evaluationSequence) {
+        pendingEvaluation = null;
+        intervalStatus = "Evaluation unavailable";
+        renderLanding();
+        await recover(error, $("landing-notices"));
+      }
     }
   }, 300);
 }
+
+boundaryHandles = attachIntervalHandles({
+  chart, buttons: document.querySelectorAll("[data-boundary]"), signal: viewerEvents.signal,
+  configuration: () => landingEditable() && state.planOpen && !chart.hidden && intervalGraphEligible()
+    ? { owner: state.results, interval: state.interval, axis: state.results.curve.arc_length_mm,
+      left: 61, right: 18, top: state.view === "results" ? 35 : 10, bottom: 42 } : null,
+  preview: interval => {
+    $("proximal").value = interval.proximal_arc_mm;
+    $("distal").value = interval.distal_arc_mm;
+    updateInterval();
+  },
+  release: evaluateLanding,
+  cancel: interval => {
+    if (!landingEditable()) return;
+    $("proximal").value = interval.proximal_arc_mm;
+    $("distal").value = interval.distal_arc_mm;
+    updateInterval();
+  },
+});
+$("reset-interval").addEventListener("click", () => {
+  if (!initialInterval || !landingEditable()) return;
+  // Set both range limits before assigning the exact original coordinates.
+  $("proximal").max = initialInterval.distal_arc_mm;
+  $("distal").min = initialInterval.proximal_arc_mm;
+  $("proximal").value = initialInterval.proximal_arc_mm;
+  $("distal").value = initialInterval.distal_arc_mm;
+  updateInterval();
+  evaluateLanding();
+});
 
 function annotationAllowed() {
   return viewport.mode === "select" && state.series && tracing() && writable() && !playback.playing && state.shownFrame === state.frame;

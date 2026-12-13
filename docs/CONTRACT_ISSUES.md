@@ -146,3 +146,7 @@ The selection endpoint returns an authoritative echo on accepted submission. The
 ## Phase 4 visualization boundary
 
 The linked position uses verified extraction series identity and its source geometry. It does not establish missing public job or provenance lineage. CI-08/18 remain open. Nearest geometry samples supply numeric diameter and coordinates without interpolating missing measurements. TIC fractions establish spatial lookup while TIC time coordinates remain separate. Sparse or ambiguous image hits can remain unselected. All earlier contract conflicts remain recorded.
+
+## Phase 5 interval boundary
+
+Direct handles edit geometric parameters only. The server owns focal clearance, residual and envelope interpretation. UC06-01, CI-14 and lineage CI-08/18 remain open. Display endpoint interpolation is limited to verified adjacent centerline samples. It never fills clinical measurement gaps. The original API, mock and fixtures remain intact.

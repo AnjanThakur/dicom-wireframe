@@ -452,3 +452,17 @@ Phase 3 extends the existing 70-criterion evidence without changing the frozen r
 ## Phase 4 linked visualization
 
 The shared position is bound to verified extraction geometry and reference identity. It supports image inspection, graph hover/click, persistent restoration, landmarks and spatial TIC selection. The panel displays sampled geometry and supplied metadata. Phase 4 tests supplement UC04/05 and X01/X07 evidence. The physiological vertical values remain suppressed. [Acceptance evidence and mapping limits](PHASE_4_ACCEPTANCE.md)
+
+## Phase 5 interval interaction
+
+UC06, UC07 and X02–X04 now include custom graph handles and reference-image interval paint, synchronized with the existing range inputs and exact backend request parameters. Draft, initial, evaluated and simulation intervals have distinct presentation and ownership. Old evaluations are withheld after an edit. Gap-safe visual interpolation supplies endpoint rendering only. [Phase 5 evidence](PHASE_5_ACCEPTANCE.md)
+
+| Criterion | Added Phase 5 evidence | Boundary |
+|---|---|---|
+| UC06-01/02/03 | Direct interval submissions preserve exact coordinates; inline notices and clearance remain supplied. | Rounded UC06-01 example remains unresolved; no local tolerance or clearance rule. |
+| UC06-04 | Invalid proposals, cancelled drags, incompatible graph domains and mismatched returned endpoints are rejected. | Sliders and physiology controls remain available on a valid baseline. |
+| UC06-05, X02 | Live preview uses shape updates, preserves traces, performs no baseline refetch and schedules one POST after the release delay. | Browser timing and network-count assertions. |
+| UC07-01/04/05/06, X03 | Stage V captures fixed parameters while draft editing continues; proposed and selected simulation regions remain distinct. | Existing multiple-record, invalid-label and axis tests retained. |
+| UC04-01/02, X07 | Reference-only interval overlay, gap-safe adjacent-sample endpoints and transformed raster checks at DPR 1/2. | No vessel-wall inference; uncertain arc domains withhold interval image mapping. |
+
+Execution results and the exact commands are recorded in Phase 5 acceptance. Earlier criterion-level evidence and unresolved dependencies remain applicable.
