@@ -22,6 +22,7 @@ REVIEW_FILES = {
     "cine-playback.mjs": "text/javascript", "frame-cache.mjs": "text/javascript",
     "viewer-interaction.mjs": "text/javascript", "viewer-overlay.mjs": "text/javascript",
     "viewport-transform.mjs": "text/javascript",
+    "annotation-editing.mjs": "text/javascript", "annotation-pointer.mjs": "text/javascript",
     "job-poller.mjs": "text/javascript", "cine.js": "text/javascript", "cine.css": "text/css", "styles.css": "text/css",
 }
 

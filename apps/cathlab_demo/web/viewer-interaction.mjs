@@ -1,8 +1,9 @@
 import { constrainPan, maximumZoom, viewportTransform, zoomAround } from "./viewport-transform.mjs";
+import { pixelPoint } from "./extraction-display.mjs";
 
 const fitted = () => ({ zoom: 1, panX: 0, panY: 0 });
 
-export function attachViewer({ canvas, surface, pane, dialog, controls, onDisplay, onFrameKey }) {
+export function attachViewer({ canvas, surface, pane, dialog, controls, onDisplay, onFrameKey, onInteractionChange }) {
   const origin = pane.parentElement;
   const anchor = pane.nextElementSibling;
   const events = new AbortController();
@@ -24,6 +25,7 @@ export function attachViewer({ canvas, surface, pane, dialog, controls, onDispla
   }
 
   function zoomBy(factor, clientX, clientY) {
+    onInteractionChange();
     const size = metrics();
     const current = constrainPan(size, view);
     view = constrainPan(size, zoomAround(size, current, current.zoom * factor,
@@ -33,6 +35,7 @@ export function attachViewer({ canvas, surface, pane, dialog, controls, onDispla
   }
 
   function setMode(next) {
+    onInteractionChange();
     endDrag();
     mode = next;
     surface.dataset.tool = mode;
@@ -48,6 +51,7 @@ export function attachViewer({ canvas, surface, pane, dialog, controls, onDispla
   }
 
   function resetDisplay() {
+    onInteractionChange();
     view = fitted();
     brightness.value = contrast.value = 100;
     sync();
@@ -56,6 +60,7 @@ export function attachViewer({ canvas, surface, pane, dialog, controls, onDispla
 
   function restorePane(focus) {
     if (pane.parentElement !== dialog) return;
+    onInteractionChange();
     origin.insertBefore(pane, anchor);
     expand.textContent = "Expand";
     expand.setAttribute("aria-expanded", "false");
@@ -71,6 +76,7 @@ export function attachViewer({ canvas, surface, pane, dialog, controls, onDispla
   for (const input of [brightness, contrast]) input.addEventListener("input", onDisplay, { signal });
   expand.addEventListener("click", () => {
     if (dialog.open) { dialog.close(); return; }
+    onInteractionChange();
     endDrag();
     dialog.append(pane);
     expand.textContent = "Exit expanded view";
@@ -109,7 +115,7 @@ export function attachViewer({ canvas, surface, pane, dialog, controls, onDispla
     event.preventDefault();
   }, { signal });
 
-  const observer = new ResizeObserver(sync);
+  const observer = new ResizeObserver(() => { onInteractionChange(); sync(); });
   observer.observe(surface);
   setMode(mode);
 
@@ -121,6 +127,14 @@ export function attachViewer({ canvas, surface, pane, dialog, controls, onDispla
       if (x < 0 || y < 0 || x >= size.width || y >= size.height) return null;
       return viewportTransform(size, constrainPan(size, view))?.toSource(x, y) || null;
     },
+    screenPoint(point) {
+      const size = metrics();
+      const transform = viewportTransform(size, constrainPan(size, view));
+      if (!transform) return null;
+      const pointInViewport = transform.toViewport(point.x_px, point.y_px);
+      return { x: pointInViewport.x + size.rect.left, y: pointInViewport.y + size.rect.top, scale: transform.scale };
+    },
+    containsSource: point => pixelPoint(point, canvas.width, canvas.height),
     get display() { return { brightness: brightness.valueAsNumber, contrast: contrast.valueAsNumber }; },
     reset() {
       if (dialog.open) dialog.close();

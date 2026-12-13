@@ -437,3 +437,14 @@ Phase 2 extends the usability inventory without adding to the 70 frozen criteria
 | UC04-01/02 and X01 | One Canvas composite and explicit reference identity. Browser checks DPR 1/2, letterbox layouts, zoom, pan, resize, graph-hover marker and reference-only geometry. |
 | X07 and viewer cleanup | Existing session ownership extended to cancelled playback, acquisition switches, hidden-page pause, session expiry and delayed frame loads. |
 | Viewer usability | Tool selection, scoped shortcuts, fit/reset, display-only brightness and contrast, expanded viewing with Escape and retained state. Synthetic screenshots and direct pixel checks document the behavior. |
+
+## Phase 3 interactive vessel editing
+
+Phase 3 extends the existing 70-criterion evidence without changing the frozen requirements. [Acceptance evidence](PHASE_3_ACCEPTANCE.md)
+
+| Scope | Implementation and evidence |
+|---|---|
+| UC03-01/02 and X05 | Select, drag and delete individual points while preserving identity and insertion order. Branches remain distinct and keep explicit role and group. Browser coverage checks visual selection, original-pixel dragging, renumbering and the ordered request. |
+| UC03-03/06 | Only main-vessel points count toward six. Off-image clicks are rejected. Invalid drag releases restore the pre-drag point. Browser coverage tests minimum count, transformed source coordinates, cancelled gestures and frame locking. |
+| UC03-04/05/07 and X07 | Accepted server echo and unconfirmed draft remain separate. Confirmation validates echo, ownership and server version. Browser coverage checks cancellation, stale replies, duplicate rejection, server validation copy and supersession. |
+| Viewer editing and history | 50-operation undo/redo for adds, moves, deletes, branch changes and clear. Browser tests cover keyboard and controls. Pure and browser tests report coordinate and raster evidence separately. |

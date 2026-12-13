@@ -115,12 +115,23 @@
             <section class="card" id="trace-panel" aria-labelledby="trace-title" hidden>
               <div class="card-heading"><h2 id="trace-title">Trace vessel</h2><span class="chip" id="point-count"></span></div>
               <div class="card-content">
-                <p class="hint" id="trace-guide">Click at least six points from the start of the vessel to the end.</p>
+                <p class="hint" id="trace-guide">Unconfirmed draft. Add at least six vessel points in order. Select or drag a point to correct it.</p>
                 <div class="actions">
                   <button class="secondary small" id="undo" type="button">Undo</button>
+                  <button class="secondary small" id="redo" type="button">Redo</button>
                   <button class="secondary small" id="reset-points" type="button">Clear</button>
                   <button class="secondary small" id="cancel-selection" type="button" hidden>Cancel edit</button>
                   <button class="primary" id="confirm-seeds" type="button">Confirm trace</button>
+                </div>
+                <div class="actions trace-actions" id="point-editor">
+                  <label for="selected-seed">Selected point<select id="selected-seed"><option value="">None</option></select></label>
+                  <button class="secondary small" id="delete-seed" type="button">Delete point</button>
+                  <label for="selected-role" id="selected-role-field" hidden>Role<select id="selected-role">
+                    <option value="parent_immediately_downstream_of_branch">Main vessel beyond branch</option>
+                    <option value="daughter_ostium">Branch opening</option>
+                    <option value="proximal_daughter_direction">Branch direction</option>
+                  </select></label>
+                  <label for="selected-group" id="selected-group-field" hidden>Group ID<input id="selected-group" type="text"></label>
                 </div>
                 <details class="user-details" id="branch-options">
                   <summary>Branch points</summary>

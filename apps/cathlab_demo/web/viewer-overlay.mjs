@@ -1,4 +1,5 @@
 import { landmarksAtPixels, pixelPoint, validAxis } from "./extraction-display.mjs";
+import { pointKey } from "./annotation-editing.mjs";
 
 function dot(ink, x, y, color, radius) {
   ink.beginPath();
@@ -16,7 +17,7 @@ function label(ink, text, x, y, font, fill, stroke) {
   ink.fillText(text, x, y);
 }
 
-export function paintOverlay(ink, { width, height, geometry, marks, accepted, hoveredArc }) {
+export function paintOverlay(ink, { width, height, geometry, marks, accepted, hoveredArc, selected }) {
   if (Array.isArray(geometry?.centerline_px)) {
     ink.beginPath();
     let connected = false;
@@ -42,6 +43,13 @@ export function paintOverlay(ink, { width, height, geometry, marks, accepted, ho
   }
   let vesselNumber = 0;
   for (const marker of marks) {
+    if (selected === pointKey(marker)) {
+      ink.beginPath();
+      ink.arc(marker.x_px, marker.y_px, 7, 0, 2 * Math.PI);
+      ink.strokeStyle = "#125891";
+      ink.lineWidth = 2.5;
+      ink.stroke();
+    }
     dot(ink, marker.x_px, marker.y_px, marker.role ? "#ffbd83" : accepted ? "#6aebd5" : "#fff2a7", 4);
     const text = marker.role ? `B${marker.branch_group_id.split("-").at(-1)}` : String(++vesselNumber);
     label(ink, text, marker.x_px + 6, marker.y_px - 4, "bold 12px Segoe UI, sans-serif", "#101c25", "#f9ffff");

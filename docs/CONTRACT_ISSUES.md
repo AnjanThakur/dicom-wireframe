@@ -138,3 +138,7 @@ The range controls now retain the untouched server endpoint exactly. In the unch
 ## Phase 2 scope and carried dependencies
 
 The separate pre-viewer correction adds representative background error rendering and deduplication to CI-07. Production gateway and exhaustive combinations remain open. The viewer uses authoritative FPS and source dimensions and leaves playback disabled when FPS is missing or invalid. It adds no assumptions about cardiac phase or acquisition lineage. CI-08, CI-13, CI-14, CI-15, CI-18 and UC06-01 remain open. Viewer tests use synthetic PNGs and exercise UI projection and state.
+
+## Phase 3 selection boundary
+
+The selection endpoint returns an authoritative echo on accepted submission. The frozen API has no selection-read endpoint. Phase 3 copies only a matching accepted echo held by the active workspace and continues to treat extraction landmarks as display data. CI-08, CI-17 and CI-18 remain open for lineage and production validation. Invalid or contradictory responses retain the draft for correction. No frozen behavior or mock validation changed.

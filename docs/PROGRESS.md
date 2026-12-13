@@ -1,6 +1,6 @@
 # Progress and verification
 
-Updated 2026-12-13 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514706a3e760b5e785d7ace`, branch `main`. The audit sections below are historical. Batch 1E is checkpointed locally in `99a8f2e`. Phase 2 is in the working tree for review. The frozen API, fixtures, original resources and improved mock are unchanged.
+Updated 2026-12-13 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514706a3e760b5e785d7ace`, branch `main`. The audit sections below are historical. Phase 2 is checkpointed locally in `93f638c`. Phase 3 is in the working tree for review. The frozen API, fixtures, original resources and improved mock are unchanged.
 
 ## Phase tracker
 
@@ -9,8 +9,8 @@ Updated 2026-12-13 (Asia/Calcutta). Initial audit baseline `60a5aa322bc1af243514
 | 0 Discovery/audit/planning | Complete for available material | Six documents; all 11 UCs mapped individually; code/contract/scenario review; baseline suites and HTTP smoke; limited browser walkthrough |
 | Original package/wireframe comparison | Complete | Original ZIP compared in place; 70 original criteria covered; all six PDF pages visually reviewed |
 | 1 Frozen-contract compliance | Batch 1E reviewed | Synthetic frontend acceptance is conditional. See the criterion matrix and open lineage, envelope and fixture issues. |
-| 2 Professional viewer | Implemented for review | Bounded playback, shared source transform, display controls and expanded viewer. |
-| 3 Vessel interaction | Not started | Viewer transform/draft history |
+| 2 Professional viewer | Provisionally accepted | Bounded playback, shared source transform, display controls and expanded viewer. |
+| 3 Vessel interaction | Implemented for review | Individual edits, bounded history, transformed drag and accepted-state ownership. |
 | 4 Linked visualization | Not started | Shared selected arc and tested geometry |
 | 5 Stent interaction | Not started | Linked region/landing lifecycle |
 | 6 UI/UX improvements | Not started | Verified behavior and wireframe availability |
@@ -314,3 +314,11 @@ The Phase 1 correction is recorded separately in local commit `ed5aee3`. Phase 2
 All 135 tests passed, including all 115 existing, 4 corrective and 16 viewer tests. Static validation, official HTTP smoke, all 11 JavaScript assets, the served contract comparison and frozen-resource integrity checks passed. Phase 3 was not started.
 
 [Phase 2 acceptance, test commands, screenshots and limits](PHASE_2_ACCEPTANCE.md)
+
+## Phase 3 interactive vessel editing
+
+Phase 2 was checkpointed locally as `93f638c` without a push. Phase 3 adds stable individual editing, branch roles and groups, bounded undo/redo, accepted-state restoration and safe frame and gesture ownership. It uses the existing Canvas transform and selection endpoint.
+
+All 148 tests passed, including all 135 existing and 13 new. Static validation, official HTTP smoke, all 13 application JavaScript assets, the served contract comparison and original resource hashes passed. Phase 4 and Phase 5 were not started.
+
+[Phase 3 architecture, coordinate measurements, tests and screenshots](PHASE_3_ACCEPTANCE.md)

@@ -1,4 +1,4 @@
-import { pixelPoint, sampledValues } from './extraction-display.mjs';
+import { sampledValues } from './extraction-display.mjs';
 import { createSession, StaleOperation } from './session.mjs';
 import { createApiClient, json } from './api-client.mjs';
 import { createJobPoller, terminal } from './job-poller.mjs';
@@ -7,6 +7,8 @@ import { createPlayback, validFps } from './cine-playback.mjs';
 import { createFrameCache, decodeFrame } from './frame-cache.mjs';
 import { attachViewer } from './viewer-interaction.mjs';
 import { paintFrame, paintOverlay } from './viewer-overlay.mjs';
+import { acceptedSelection, createAnnotationEditor, pointKey } from './annotation-editing.mjs';
+import { attachAnnotationPointer } from './annotation-pointer.mjs';
 const $ = id => document.getElementById(id);
 const titles = { precheck: "Image check", stage_a: "Preparing the vessel", stage_b: "Analysis", stage_v: "Simulation" };
 const inaccessibleCases = new Set();
@@ -20,11 +22,11 @@ const ink = viewer.getContext("2d");
 const chart = $("cine-chart");
 const tabs = [...document.querySelectorAll("[data-view]")];
 const state = {
-  case: null, series: null, frame: 0, marks: [], seedFrame: null,
-  accepted: false, shownFrame: null, jobs: [], extraction: null, results: null, interval: null,
+  case: null, series: null, frame: 0,
+  shownFrame: null, jobs: [], extraction: null, results: null, interval: null,
   evaluation: null, simulations: [], simulatedId: "", view: "results", sample: 0,
   epoch: 0, busy: false, compute: true, registry: {}, config: {}, hoveredArc: null,
-  editBackup: null, planOpen: false, followAnalysisJob: null,
+  planOpen: false, followAnalysisJob: null,
 };
 let landingTimer;
 let evaluationSequence = 0;
@@ -46,6 +48,10 @@ let frameSequence = 0;
 let shownImage = null;
 const frameCache = createFrameCache();
 const viewerEvents = new AbortController();
+const annotations = createAnnotationEditor();
+let editReturnFrame = null;
+let pendingSelection = null;
+let cancelAnnotationGesture = () => {};
 const playback = createPlayback({ advance: index => setFrame(index, true), onChange: renderFrameControls });
 const viewport = attachViewer({
   canvas: viewer, surface: $("viewer-surface"), pane: $("viewer-pane"), dialog: $("viewer-dialog"),
@@ -63,6 +69,7 @@ const viewport = attachViewer({
     if (key === " ") togglePlayback();
     else setFrame(state.frame + (key === "ArrowRight" ? 1 : -1));
   },
+  onInteractionChange: () => cancelAnnotationGesture(),
 });
 const poller = createJobPoller({ request: (...args) => request(...args),
   owns: context => session.owns(context) && !state.case?.archived,
@@ -110,6 +117,10 @@ const poller = createJobPoller({ request: (...args) => request(...args),
   },
 });
 function invalidateOperations() {
+  cancelAnnotationGesture();
+  annotations.cancel();
+  pendingSelection = null;
+  editReturnFrame = null;
   poller.stop();
   session.invalidate();
   for (const scope of backgroundNotices.keys()) if (scope !== "health") backgroundNotices.delete(scope);
@@ -151,9 +162,9 @@ const latest = type => currentJobs().find(job => job.type === type);
 const active = type => currentJobs().some(job => job.type === type && !terminal.has(job.status));
 const checked = () => ["passed", "passed_with_warnings", "failed"].includes(state.series?.precheck_status);
 const writable = () => !disposed && Boolean(state.case) && !state.case.archived && !state.busy;
-const hasTrace = () => Boolean(state.accepted || state.extraction || latest("stage_a")
+const hasTrace = () => Boolean(annotations.accepted || state.extraction || latest("stage_a")
 );
-const tracing = () => checked() && (!hasTrace() || Boolean(state.editBackup));
+const tracing = () => checked() && (!hasTrace() || Boolean(annotations.draft));
 const isHardStop = job => job?.status === "Failed" && job.reasons.some(reason => reason.severity === "hard_stop"
   || reason.code === "PERSIST.STARTUP_HASH_MISMATCH");
 const request = createApiClient(session, authenticationRequired);
@@ -402,8 +413,8 @@ function clearOutputs() {
 
 function resetSeries(series) {
   state.series = series || null;
-  Object.assign(state, { frame: 0, marks: [], seedFrame: null, shownFrame: null,
-    accepted: false, editBackup: null });
+  Object.assign(state, { frame: 0, shownFrame: null });
+  annotations.reset();
   shownImage = null;
   $("cine-speed").value = "1";
   viewport.reset();
@@ -461,6 +472,7 @@ async function refresh(epoch, showReference = false) {
   } else {
     state.series = selectedSeries || null;
   }
+  if (!session.owns(context)) annotations.reconcile(session.capture());
   state.jobs = jobs.jobs.filter(job => job.case_id === record.case_id);
   // Version/archive transition deliberately starts a new operation generation.
   if (!session.owns(context)) return refresh(state.epoch, showReference);
@@ -600,7 +612,7 @@ async function loadFrame() {
 }
 
 function draftLocked() {
-  return tracing() && !state.accepted && state.marks.length > 0;
+  return Boolean(annotations.draft?.points.length);
 }
 
 function canPlay() {
@@ -620,7 +632,7 @@ function setFrame(index, fromPlayback = false) {
   if (disposed || !state.series || !Number.isInteger(index)) return;
   if (!fromPlayback) playback.pause();
   const target = Math.min(state.series.n_frames - 1, Math.max(0, index));
-  if (draftLocked() && target !== state.seedFrame) {
+  if (draftLocked() && target !== annotations.draft.frame) {
     renderFrameControls();
     return;
   }
@@ -647,11 +659,14 @@ function drawFrame(image) {
   if (!image) return;
   const { width, height } = viewer;
   const extraction = state.extraction;
-  const geometry = extraction?.reference_frame_index === state.frame
+  const geometry = !tracing() && extraction?.reference_frame_index === state.frame
     && extraction.frame_size_px?.[0] === width && extraction.frame_size_px?.[1] === height
     ? extraction.vessel_geometry_display : null;
+  const selection = annotations.draft || annotations.accepted;
   const landmarks = paintOverlay(ink, { width, height, geometry,
-    marks: state.seedFrame === state.frame ? state.marks : [], accepted: state.accepted, hoveredArc: state.hoveredArc });
+    marks: selection?.frame === state.frame ? annotations.visiblePoints() : [],
+    accepted: Boolean(annotations.accepted && !annotations.draft), hoveredArc: state.hoveredArc,
+    selected: annotations.selected && pointKey(annotations.selected) });
   if (!landmarks.length) return;
   const content = JSON.stringify(landmarks);
   if (legend.dataset.content !== content) {
@@ -667,7 +682,7 @@ function drawFrame(image) {
 }
 
 function referenceFrame() {
-  return state.seedFrame ?? state.extraction?.reference_frame_index;
+  return annotations.draft?.frame ?? annotations.accepted?.frame ?? state.extraction?.reference_frame_index;
 }
 
 function renderFrameControls() {
@@ -767,7 +782,7 @@ function render() {
   $("system-message").textContent = pollingInterrupted ? [pollingNotice, "Connection interrupted. Checking job status again automatically."].filter(Boolean).join(" ") : serviceNotice || "Analysis service temporarily unavailable.";
   $("case-workspace").hidden = !state.case;
   if (!state.case) return;
-  const { case: record, series, marks, accepted, extraction, results } = state;
+  const { case: record, series, extraction, results } = state;
   $("case-title").textContent = record.label;
   $("case-status").textContent = record.archived ? "Archived" : "";
   $("case-status").hidden = !record.archived;
@@ -786,22 +801,14 @@ function render() {
   $("series-meta").textContent = series?.quality_metrics_display || (state.config.synthetic_mock
     ? "Upload a test file to load the synthetic cine." : "Upload a DICOM series to review the cine.");
   $("precheck").disabled = conflicts.has("precheck") || unknownActive() || !series || !writable() || active("precheck") || !state.compute;
-  const marking = tracing() && writable();
-  const vesselPoints = marks.filter(mark => !mark.role).length;
   $("trace-panel").hidden = !series || !tracing() || record.archived;
-  $("edit-selection").hidden = !series || !checked() || !hasTrace() || Boolean(state.editBackup) || record.archived;
+  $("edit-selection").hidden = !series || !checked() || !hasTrace() || Boolean(annotations.draft) || record.archived;
   $("edit-selection").disabled = !writable();
-  $("cancel-selection").hidden = !state.editBackup;
-  $("seed-kind").disabled = !marking;
-  $("branch-group").disabled = !marking;
-  $("point-count").textContent = `${vesselPoints} ${vesselPoints === 1 ? "point" : "points"}`;
-  $("undo").disabled = !marking || !marks.length || accepted;
-  $("reset-points").disabled = !marking || !marks.length;
-  $("confirm-seeds").disabled = conflicts.has("confirm-seeds") || !marking || accepted || vesselPoints < 6 || state.seedFrame !== state.frame;
+  renderAnnotations();
   const a = latest("stage_a");
   const b = latest("stage_b");
   const running = unknownActive() || active("precheck") || active("stage_a") || active("stage_b") || Boolean(state.followAnalysisJob);
-  const selectionReady = accepted;
+  const selectionReady = Boolean(annotations.accepted);
   $("precheck").hidden = !series || checked() || running || record.archived;
   $("run-extraction").hidden = !series || !selectionReady || tracing() || Boolean(extraction)
     || running || isHardStop(a) || record.archived;
@@ -1077,19 +1084,75 @@ function evaluateLanding() {
   }, 300);
 }
 
-viewer.addEventListener("click", event => {
-  if (!state.series || !tracing() || !writable() || playback.playing || state.shownFrame !== state.frame) return;
-  const point = viewport.sourcePoint(event.clientX, event.clientY);
-  if (!point) return;
-  if (state.seedFrame !== state.frame || state.accepted) state.marks = [];
-  state.seedFrame = state.frame;
-  state.accepted = false;
-  state.marks.push({ ...point, ...($("seed-kind").value === "vessel" ? {} : {
-    role: $("seed-kind").value, branch_group_id: `branch-${$("branch-group").value || "1"}`,
-  }) });
-  $("selection-notices").replaceChildren();
+function annotationAllowed() {
+  return state.series && tracing() && writable() && !playback.playing && state.shownFrame === state.frame;
+}
+
+function syncAnnotations() {
+  const frame = annotations.draft?.frame;
+  if (frame != null && frame !== state.frame) setFrame(frame);
   render();
   loadFrame();
+}
+
+function changeAnnotations(update) {
+  if (!tracing() || !writable()) return;
+  cancelAnnotationGesture();
+  update();
+  $("selection-notices").replaceChildren();
+  syncAnnotations();
+}
+
+function renderAnnotations() {
+  const draft = annotations.draft;
+  const points = draft?.points || [];
+  const marking = tracing() && writable();
+  const count = points.filter(point => !point.role).length;
+  const selected = annotations.selected;
+  const key = selected ? pointKey(selected) : "";
+  $("point-count").textContent = `${count} ${count === 1 ? "point" : "points"}`;
+  $("cancel-selection").hidden = !draft;
+  $("cancel-selection").disabled = !marking;
+  for (const id of ["seed-kind", "branch-group"]) $(id).disabled = !marking;
+  $("undo").disabled = !marking || !annotations.canUndo;
+  $("redo").disabled = !marking || !annotations.canRedo;
+  $("reset-points").disabled = !marking || !points.length;
+  $("delete-seed").disabled = !marking || !selected;
+  $("selected-seed").disabled = !marking || !points.length;
+  $("confirm-seeds").disabled = conflicts.has("confirm-seeds") || !marking || count < 6 || draft.frame !== state.frame;
+  $("trace-guide").textContent = pendingSelection ? "Submitting draft for validation…" : "Unconfirmed draft. Add at least six vessel points in order. Select or drag a point to correct it.";
+  let vessel = 0, branch = 0;
+  $("selected-seed").replaceChildren(new Option("None", ""), ...points.map(point =>
+    new Option(point.role ? `Branch point ${++branch}` : `Vessel point ${++vessel}`, pointKey(point))));
+  $("selected-seed").value = key;
+  const group = $("selected-group");
+  $("selected-role-field").hidden = $("selected-group-field").hidden = !selected?.role;
+  group.disabled = $("selected-role").disabled = !marking || !selected?.role;
+  if (selected?.role) {
+    $("selected-role").value = selected.role;
+    if (document.activeElement !== group || group.dataset.point !== key) group.value = selected.branch_group_id;
+    group.dataset.point = key;
+  }
+}
+
+cancelAnnotationGesture = attachAnnotationPointer({
+  surface: $("viewer-surface"), viewport, enabled: annotationAllowed, signal: viewerEvents.signal,
+  points: () => annotations.draft?.frame === state.frame ? annotations.draft.points : [],
+  select: point => { annotations.select(pointKey(point)); renderAnnotations(); },
+  preview: position => annotations.showMove(position),
+  redraw: () => { if (shownImage) drawFrame(shownImage); },
+  move: position => {
+    annotations.move(position);
+    if (position) $("selection-notices").replaceChildren();
+    syncAnnotations();
+  },
+  add: position => changeAnnotations(() => {
+    if (!annotations.draft) annotations.start(session.capture());
+    const role = $("seed-kind").value;
+    annotations.add(state.frame, position, role === "vessel" ? null : {
+      role, branch_group_id: `branch-${$("branch-group").value || "1"}`,
+    });
+  }),
 });
 
 $("create-case").addEventListener("submit", event => {
@@ -1153,63 +1216,96 @@ $("branch-options").addEventListener("toggle", event => {
   $("branch-group-field").hidden = true;
 });
 function editSelection() {
+  if (!writable() || annotations.draft) return;
+  const frame = state.frame;
   invalidateOperations();
-  state.editBackup = { marks: state.marks, seedFrame: state.seedFrame, accepted: state.accepted };
-  state.marks = [];
-  state.seedFrame = null;
-  state.accepted = false;
-  render();
-  loadFrame();
+  editReturnFrame = frame;
+  annotations.start(session.capture(), true);
+  syncAnnotations();
 }
 $("edit-selection").addEventListener("click", editSelection);
 $("new-analysis").addEventListener("click", editSelection);
 $("cancel-selection").addEventListener("click", () => {
-  Object.assign(state, state.editBackup, { editBackup: null });
-  $("selection-notices").replaceChildren();
-  render();
-  loadFrame();
+  if (!writable() || !annotations.draft) return;
+  const frame = editReturnFrame;
+  changeAnnotations(() => annotations.cancel());
+  editReturnFrame = null;
+  if (frame != null) setFrame(frame);
   refresh(state.epoch).catch(error => { if (!(error instanceof StaleOperation)) failure(error); });
 });
-for (const id of ["undo", "reset-points"]) {
-  $(id).addEventListener("click", () => {
-    if (id === "undo") state.marks.pop();
-    else state.marks = [];
-    state.accepted = false;
-    if (!state.marks.length) state.seedFrame = null;
-    $("selection-notices").replaceChildren();
+const annotationCommands = {
+  undo: () => annotations.undo(),
+  redo: () => annotations.redo(),
+  "reset-points": () => annotations.clear(),
+  "delete-seed": () => annotations.remove(),
+};
+for (const [id, update] of Object.entries(annotationCommands)) {
+  $(id).addEventListener("click", () => changeAnnotations(update));
+}
+$("selected-seed").addEventListener("change", event => {
+  if (!writable() || !annotations.draft) return;
+  cancelAnnotationGesture();
+  annotations.select(event.target.value);
+  syncAnnotations();
+});
+for (const id of ["selected-role", "selected-group"]) $(id).addEventListener("change", () => {
+  changeAnnotations(() => annotations.editBranch($("selected-role").value, $("selected-group").value));
+  if (annotations.selected?.role) $("selected-group").value = annotations.selected.branch_group_id;
+});
+for (const container of [$("viewer-surface"), $("trace-panel")]) {
+  container.addEventListener("keydown", event => {
+    if (!tracing() || !writable() || !annotations.draft || event.altKey
+      || event.target.closest("input, select, textarea, [contenteditable]")) return;
+    const key = event.key.toLowerCase();
+    const modifier = event.ctrlKey || event.metaKey;
+    const command = modifier && key === "z" ? event.shiftKey ? "redo" : "undo"
+      : modifier && key === "y" ? "redo" : !modifier && key === "delete" ? "delete-seed" : null;
+    if (!command || $(command).disabled) return;
+    event.preventDefault();
+    changeAnnotations(annotationCommands[command]);
+  }, { signal: viewerEvents.signal });
+}
+$("confirm-seeds").addEventListener("click", () => {
+  if ($("confirm-seeds").disabled) return;
+  cancelAnnotationGesture();
+  return act(async () => {
+    const context = session.capture();
+    const body = annotations.payload();
+    pendingSelection = context;
+    renderAnnotations();
+    let response;
+    try {
+      response = await request(`${seriesPath()}/vessel-selection`, json(body));
+      session.assert(context);
+    } finally {
+      if (pendingSelection === context) pendingSelection = null;
+    }
+    const accepted = acceptedSelection(response, context, body.frame_index, viewer.width, viewer.height);
+    if (!accepted) {
+      const supplied = response?.validation?.reasons;
+      const reasons = Array.isArray(supplied) ? supplied.filter(reason => typeof reason?.user_message === "string") : [];
+      notices($("selection-notices"), reasons.length ? reasons : [{
+        severity: "info", user_message: "The service did not confirm this vessel selection.",
+      }]);
+      return;
+    }
+    invalidateOperations();
+    // The accepted POST is authoritative even if a subsequent case read still returns the older version.
+    state.case = { ...state.case, analysis_version: accepted.owner.version };
+    annotations.commit(accepted);
+    clearOutputs();
     render();
     loadFrame();
-  });
-}
-$("confirm-seeds").addEventListener("click", () => act(async () => {
-  const context = session.capture();
-  const frame = state.seedFrame;
-  const selection = await request(`${seriesPath()}/vessel-selection`, json({
-    frame_index: frame,
-    vessel_seeds: state.marks.filter(mark => !mark.role).map((mark, i) => ({ seed_id: `seed-${i + 1}`, ...mark })),
-    branch_seeds: state.marks.filter(mark => mark.role).map((mark, i) => ({ branch_seed_id: `branch-seed-${i + 1}`, ...mark })),
-  }));
-  const validEcho = selection?.accepted === true && selection.validation?.valid === true
-    && selection.frame_index === frame && Number.isInteger(selection.analysis_version)
-    && selection.analysis_version > context.version && typeof selection.selection_hash === "string"
-    && Boolean(selection.selection_hash.trim()) && Array.isArray(selection.vessel_seeds)
-    && selection.vessel_seeds.length >= 6 && Array.isArray(selection.branch_seeds)
-    && [...selection.vessel_seeds, ...selection.branch_seeds].every(mark => pixelPoint(mark, viewer.width, viewer.height))
-    && selection.branch_seeds.every(mark => typeof mark.branch_group_id === "string" && typeof mark.role === "string");
-  if (!validEcho) {
-    const reasons = selection?.validation?.reasons;
-    notices($("selection-notices"), Array.isArray(reasons) && reasons.length ? reasons : [{
-      severity: "info", user_message: "The service did not confirm this vessel selection.",
-    }]);
-    return;
-  }
-  state.marks = [...selection.vessel_seeds, ...selection.branch_seeds];
-  state.accepted = true;
-  state.editBackup = null;
-  invalidateOperations();
-  await refresh(++state.epoch);
-  await caseList();
-}, $("selection-notices"), "confirm-seeds"));
+    const epoch = ++state.epoch;
+    const adopted = session.capture();
+    try {
+      await refresh(epoch);
+      await caseList();
+    } catch (error) {
+      if (session.owns(adopted)) await recover(error);
+    }
+  }, $("selection-notices"), "confirm-seeds");
+});
 $("run-extraction").addEventListener("click", () => act(async () => {
   const context = session.capture();
   const job = await startJob(`${casePath()}/jobs`, { type: "stage_a", series_id: state.series.series_id });
