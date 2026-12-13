@@ -63,6 +63,7 @@
                 <div id="viewer-toolbar" class="viewer-toolbar" aria-label="Angiogram tools" hidden>
                   <div class="viewer-tool-group" role="group" aria-label="Viewer interaction">
                     <button type="button" data-viewer-tool="select" class="secondary small" aria-pressed="true">Select</button>
+                    <button type="button" data-viewer-tool="inspect" class="secondary small" aria-pressed="false">Inspect</button>
                     <button type="button" data-viewer-tool="pan" class="secondary small" aria-pressed="false">Pan</button>
                     <button type="button" data-viewer-tool="zoom" class="secondary small" aria-pressed="false" title="Use the mouse wheel to zoom over the angiogram">Zoom</button>
                   </div>
@@ -101,6 +102,11 @@
                   <button type="button" class="secondary small" id="reference-frame" hidden>Return to reference</button>
                 </div>
                 </div>
+                <section id="linked-panel" class="transit-meta" hidden aria-label="Selected vessel position">
+                  <strong>Selected vessel position</strong>
+                  <div id="linked-fields"></div>
+                  <button id="clear-linked" type="button" class="secondary small">Clear position</button>
+                </section>
                 <p id="precheck-advisory" class="hint" hidden></p>
                 <details id="landmark-key" hidden><summary>Landmarks</summary><ol></ol></details>
                 <div id="precheck-notices" class="notices"></div>

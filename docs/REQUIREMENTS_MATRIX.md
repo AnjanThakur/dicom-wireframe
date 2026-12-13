@@ -448,3 +448,7 @@ Phase 3 extends the existing 70-criterion evidence without changing the frozen r
 | UC03-03/06 | Only main-vessel points count toward six. Off-image clicks are rejected. Invalid drag releases restore the pre-drag point. Browser coverage tests minimum count, transformed source coordinates, cancelled gestures and frame locking. |
 | UC03-04/05/07 and X07 | Accepted server echo and unconfirmed draft remain separate. Confirmation validates echo, ownership and server version. Browser coverage checks cancellation, stale replies, duplicate rejection, server validation copy and supersession. |
 | Viewer editing and history | 50-operation undo/redo for adds, moves, deletes, branch changes and clear. Browser tests cover keyboard and controls. Pure and browser tests report coordinate and raster evidence separately. |
+
+## Phase 4 linked visualization
+
+The shared position is bound to verified extraction geometry and reference identity. It supports image inspection, graph hover/click, persistent restoration, landmarks and spatial TIC selection. The panel displays sampled geometry and supplied metadata. Phase 4 tests supplement UC04/05 and X01/X07 evidence. The physiological vertical values remain suppressed. [Acceptance evidence and mapping limits](PHASE_4_ACCEPTANCE.md)

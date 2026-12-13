@@ -9,6 +9,7 @@ import { attachViewer } from './viewer-interaction.mjs';
 import { paintFrame, paintOverlay } from './viewer-overlay.mjs';
 import { acceptedSelection, createAnnotationEditor, pointKey } from './annotation-editing.mjs';
 import { attachAnnotationPointer } from './annotation-pointer.mjs';
+import { atArc, createLinkedSelection, fractionArc, fromImage, vesselSamples } from './linked-selection.mjs';
 const $ = id => document.getElementById(id);
 const titles = { precheck: "Image check", stage_a: "Preparing the vessel", stage_b: "Analysis", stage_v: "Simulation" };
 const inaccessibleCases = new Set();
@@ -49,6 +50,7 @@ let shownImage = null;
 const frameCache = createFrameCache();
 const viewerEvents = new AbortController();
 const annotations = createAnnotationEditor();
+const linked = createLinkedSelection();
 let editReturnFrame = null;
 let pendingSelection = null;
 let cancelAnnotationGesture = () => {};
@@ -117,6 +119,7 @@ const poller = createJobPoller({ request: (...args) => request(...args),
   },
 });
 function invalidateOperations() {
+  linked.clear();
   cancelAnnotationGesture();
   annotations.cancel();
   pendingSelection = null;
@@ -390,6 +393,8 @@ async function refreshCaseBadge(context) {
 const formatStatus = status => typeof status === "string" ? status.replaceAll("_", " ") : "";
 
 function clearOutputs() {
+  linked.bind(null);
+  $("linked-panel").hidden = true;
   chart.hidden = true;
   $("landmark-key").hidden = true;
   $("transit-meta").hidden = true;
@@ -490,6 +495,7 @@ async function refresh(epoch, showReference = false) {
     if (!current()) return false;
     if (data.analysis_version === version && data.series_id === context.seriesId) {
       state.extraction = data;
+      linked.bind(data);
       if (showReference && Number.isInteger(data.reference_frame_index)) setFrame(data.reference_frame_index);
     }
   }
@@ -649,6 +655,8 @@ function setFrame(index, fromPlayback = false) {
     }
   }
   renderFrameControls();
+  linked.preview(null);
+  updateLinked();
   return loadFrame();
 }
 
@@ -665,7 +673,7 @@ function drawFrame(image) {
   const selection = annotations.draft || annotations.accepted;
   const landmarks = paintOverlay(ink, { width, height, geometry,
     marks: selection?.frame === state.frame ? annotations.visiblePoints() : [],
-    accepted: Boolean(annotations.accepted && !annotations.draft), hoveredArc: state.hoveredArc,
+    accepted: Boolean(annotations.accepted && !annotations.draft), hoveredArc: linked.current?.arc ?? state.hoveredArc,
     selected: annotations.selected && pointKey(annotations.selected) });
   if (!landmarks.length) return;
   const content = JSON.stringify(landmarks);
@@ -673,7 +681,16 @@ function drawFrame(image) {
     legend.dataset.content = content;
     legend.querySelector("ol").replaceChildren(...landmarks.map(({ kind, id }) => {
       const item = document.createElement("li");
-      item.textContent = `${formatStatus(kind)} · ${id}`;
+      const button = document.createElement("button");
+      button.className = "secondary small";
+      button.textContent = `${formatStatus(kind)} · ${id}`;
+      button.addEventListener("click", () => {
+        const landmark = geometry.landmarks.find(point => point.landmark_id === id);
+        const arc = Number.isInteger(landmark.centerline_index) ? geometry.arc_length_mm[landmark.centerline_index]
+          : fractionArc(geometry.arc_length_mm, landmark.arc_fraction);
+        chooseLinked(arc, true, { landmark });
+      });
+      item.append(button);
       return item;
     }));
   }
@@ -846,7 +863,81 @@ function render() {
   renderJobs();
   renderResults();
   renderLanding();
+  updateLinked();
 }
+
+function linkedSamples() {
+  if (!chainKnown() || tracing() || !state.extraction) return [];
+  const [width, height] = state.extraction.frame_size_px || [];
+  return vesselSamples(state.extraction.vessel_geometry_display, width, height);
+}
+
+function chooseLinked(arc, persistent, metadata = {}) {
+  const sample = atArc(linkedSamples(), arc);
+  if (!sample) return;
+  const value = { ...sample, ...metadata };
+  if (persistent) {
+    linked.select(value);
+    const samples = state.extraction.transit_display?.samples || [];
+    const associated = samples.findIndex(item => {
+      const position = fractionArc(state.extraction.vessel_geometry_display.arc_length_mm, item.arc_fraction);
+      return position !== null && atArc(linkedSamples(), position)?.index === sample.index;
+    });
+    if (associated >= 0) {
+      state.sample = associated;
+      $("transit-sample").value = String(associated);
+      if (state.view === "transit") schedulePlot();
+    }
+  } else linked.preview(value);
+  updateLinked();
+}
+
+function updateLinked() {
+  const value = linkedSamples().length ? linked.current : null;
+  const panel = $("linked-panel");
+  panel.hidden = !value;
+  $("plot-position").hidden = !value || state.view === "transit";
+  if (value) {
+    $("plot-position").textContent = `${value.arc.toFixed(1)} mm along vessel`;
+    const geometry = state.extraction.vessel_geometry_display;
+    const diameter = geometry.diameter_mm?.length === geometry.arc_length_mm.length ? geometry.diameter_mm[value.index] : null;
+    const fields = [`Centerline sample ${value.index} · ${value.arc} mm`,
+      `Image position · ${value.x_px}, ${value.y_px} px`,
+      Number.isFinite(diameter) ? `Supplied diameter · ${diameter} mm` : "Diameter unavailable"];
+    if (value.landmark) fields.push(`${value.landmark.kind} · ${value.landmark.landmark_id}`);
+    const tic = value.tic || state.extraction.transit_display?.samples?.find(item =>
+      atArc(linkedSamples(), fractionArc(geometry.arc_length_mm, item.arc_fraction))?.index === value.index);
+    if (tic) {
+      fields.push(`${tic.kind} · ${tic.sample_id} · ${tic.quality}`, `Sample arc fraction · ${tic.arc_fraction}`);
+      for (const [name, key] of [["Arrival", "arrival_s"], ["Time to peak", "time_to_peak_s"], ["Mean transit time", "mean_transit_time_s"]])
+        if (Number.isFinite(tic[key])) fields.push(`${name} · ${tic[key]} s`);
+    } else fields.push("Associated transit sample unavailable");
+    $("linked-fields").replaceChildren(...fields.map(text => { const p = document.createElement("p"); p.textContent = text; return p; }));
+  }
+  if (shownImage) drawFrame(shownImage);
+  if (chartRendering || chart.hidden || !chart.layout || !window.Plotly) return;
+  const shapes = (chart.layout.shapes || []).filter(shape => shape.name !== "linked-position");
+  if (value && state.view !== "transit") {
+    const axis = chart.data?.find(trace => trace.name === (state.view === "diameter" ? "Diameter" : "Baseline"))?.x;
+    if (Array.isArray(axis) && value.arc >= axis[0] && value.arc <= axis.at(-1)) shapes.push({
+      name: "linked-position", type: "line", xref: "x", yref: "paper", x0: value.arc, x1: value.arc,
+      y0: 0, y1: 1, line: { color: "#125891", width: 2, dash: linked.persistent === value ? "solid" : "dot" },
+    });
+  }
+  const signature = JSON.stringify(shapes);
+  if (chart.dataset.linkedShapes !== signature) {
+    chart.dataset.linkedShapes = signature;
+    void Plotly.relayout(chart, { shapes });
+  }
+}
+
+$("clear-linked").addEventListener("click", () => { linked.clear(); updateLinked(); });
+$("viewer-surface").addEventListener("click", event => {
+  if (viewport.mode !== "inspect" || playback.playing || state.shownFrame !== state.extraction?.reference_frame_index) return;
+  if (!viewport.sourcePoint(event.clientX, event.clientY)) return;
+  const sample = fromImage(linkedSamples(), event.clientX, event.clientY, point => viewport.screenPoint(point));
+  if (sample) chooseLinked(sample.arc, true);
+}, { signal: viewerEvents.signal });
 
 function renderResults() {
   const { extraction, results } = state;
@@ -996,18 +1087,17 @@ async function renderPlot() {
     if (!session.owns(context)) { chart.hidden = true; schedulePlot(); return; }
     if (!plotEvents) {
       chart.on("plotly_hover", event => {
-        if (state.view === "transit") return;
+        if (state.view === "transit" || tracing()) return;
         const arc = event.points[0]?.x;
         if (!Number.isFinite(arc)) return;
-        state.hoveredArc = arc;
-        $("plot-position").textContent = `${arc.toFixed(1)} mm along vessel`;
-        $("plot-position").hidden = false;
-        loadFrame();
+        chooseLinked(arc, false);
       });
       chart.on("plotly_unhover", () => {
-        state.hoveredArc = null;
-        $("plot-position").hidden = true;
-        loadFrame();
+        linked.preview(null);
+        updateLinked();
+      });
+      chart.on("plotly_click", event => {
+        if (state.view !== "transit") chooseLinked(event.points[0]?.x, true);
       });
       plotEvents = true;
     }
@@ -1016,6 +1106,7 @@ async function renderPlot() {
   } finally {
     chartRendering = false;
     if (chartDirty) schedulePlot();
+    else { chart.dataset.linkedShapes = ""; updateLinked(); }
   }
 }
 
@@ -1085,7 +1176,7 @@ function evaluateLanding() {
 }
 
 function annotationAllowed() {
-  return state.series && tracing() && writable() && !playback.playing && state.shownFrame === state.frame;
+  return viewport.mode === "select" && state.series && tracing() && writable() && !playback.playing && state.shownFrame === state.frame;
 }
 
 function syncAnnotations() {
@@ -1343,6 +1434,9 @@ for (const button of tabs) {
 }
 $("transit-sample").addEventListener("change", event => {
   state.sample = Number(event.target.value);
+  const tic = state.extraction?.transit_display?.samples?.[state.sample];
+  const arc = fractionArc(state.extraction?.vessel_geometry_display?.arc_length_mm, tic?.arc_fraction);
+  if (arc !== null) chooseLinked(arc, true, { tic });
   schedulePlot();
 });
 $("result-details").addEventListener("toggle", event => {

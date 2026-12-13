@@ -1,6 +1,6 @@
 # Implementation plan
 
-The initial audit baseline was `60a5aa322bc1af243514706a3e760b5e785d7ace` on 2026-12-10. The owner conditionally accepted Phase 1 synthetic behavior and provisionally accepted Phase 2. Phase 3 vessel editing is implemented for review. Phase 4 remains pending. [Phase 1 acceptance](PHASE_1_ACCEPTANCE.md) · [Phase 2 acceptance](PHASE_2_ACCEPTANCE.md) · [Phase 3 acceptance](PHASE_3_ACCEPTANCE.md)
+The initial audit baseline was `60a5aa322bc1af243514706a3e760b5e785d7ace` on 2026-12-10. The owner conditionally accepted Phase 1 synthetic behavior and provisionally accepted Phases 2 and 3. Phase 4 linked visualization is implemented for review. Phase 5 remains pending. [Phase 4 acceptance](PHASE_4_ACCEPTANCE.md)
 
 ## Proposed first development phase: mandatory compliance
 
@@ -83,3 +83,5 @@ Batch 1E exercised the entire synthetic frontend workflow and mapped all 70 crit
 The separately checkpointed Phase 1 correction extended representative error-envelope handling before viewer implementation. Phase 2 added source-pixel transforms, bounded asynchronous playback, explicit tool modes, display adjustments and single-pane expansion.
 
 Phase 3 separates accepted selection, draft, drag preview, focus and bounded history. It reuses the Phase 2 transform and the existing API and session boundaries. Bidirectional graph synchronization and landing graph handles remain separately scoped.
+
+Phase 3 was provisionally accepted and checkpointed as `9b1b683`. Phase 4 adds the shared spatial selection and read-only inspection. Nearest-sample mapping, conservative ambiguity rejection, persistent graph interaction and supplied TIC fractions are documented in Phase 4 acceptance. Phase 5 remains pending.

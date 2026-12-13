@@ -142,3 +142,7 @@ The separate pre-viewer correction adds representative background error renderin
 ## Phase 3 selection boundary
 
 The selection endpoint returns an authoritative echo on accepted submission. The frozen API has no selection-read endpoint. Phase 3 copies only a matching accepted echo held by the active workspace and continues to treat extraction landmarks as display data. CI-08, CI-17 and CI-18 remain open for lineage and production validation. Invalid or contradictory responses retain the draft for correction. No frozen behavior or mock validation changed.
+
+## Phase 4 visualization boundary
+
+The linked position uses verified extraction series identity and its source geometry. It does not establish missing public job or provenance lineage. CI-08/18 remain open. Nearest geometry samples supply numeric diameter and coordinates without interpolating missing measurements. TIC fractions establish spatial lookup while TIC time coordinates remain separate. Sparse or ambiguous image hits can remain unselected. All earlier contract conflicts remain recorded.

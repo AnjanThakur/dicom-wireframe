@@ -120,8 +120,9 @@ export function attachViewer({ canvas, surface, pane, dialog, controls, onDispla
   setMode(mode);
 
   return {
+    get mode() { return mode; },
     sourcePoint(clientX, clientY) {
-      if (mode !== "select") return null;
+      if (!["select", "inspect"].includes(mode)) return null;
       const size = metrics();
       const x = clientX - size.rect.left, y = clientY - size.rect.top;
       if (x < 0 || y < 0 || x >= size.width || y >= size.height) return null;
