@@ -59,17 +59,47 @@
                 </div>
               </div>
               <div class="card-content">
+                <div id="viewer-pane" class="viewer-pane">
+                <div id="viewer-toolbar" class="viewer-toolbar" aria-label="Angiogram tools" hidden>
+                  <div class="viewer-tool-group" role="group" aria-label="Viewer interaction">
+                    <button type="button" data-viewer-tool="select" class="secondary small" aria-pressed="true">Select</button>
+                    <button type="button" data-viewer-tool="pan" class="secondary small" aria-pressed="false">Pan</button>
+                    <button type="button" data-viewer-tool="zoom" class="secondary small" aria-pressed="false" title="Use the mouse wheel to zoom over the angiogram">Zoom</button>
+                  </div>
+                  <div class="viewer-tool-group" role="group" aria-label="Zoom">
+                    <button type="button" id="viewer-zoom-out" class="secondary small" aria-label="Zoom out">−</button>
+                    <output id="viewer-zoom-value" aria-label="Zoom level">100%</output>
+                    <button type="button" id="viewer-zoom-in" class="secondary small" aria-label="Zoom in">+</button>
+                  </div>
+                  <div class="viewer-tool-group viewer-actions">
+                    <button type="button" id="viewer-reset" class="secondary small" title="Fit image and reset brightness and contrast">Reset</button>
+                    <button type="button" id="viewer-expand" class="secondary small" aria-expanded="false" aria-controls="viewer-dialog">Expand</button>
+                  </div>
+                  <div class="viewer-adjustments">
+                    <label for="viewer-brightness">Brightness <input id="viewer-brightness" type="range" min="50" max="150" value="100"><output id="brightness-value" for="viewer-brightness">100%</output></label>
+                    <label for="viewer-contrast">Contrast <input id="viewer-contrast" type="range" min="50" max="150" value="100"><output id="contrast-value" for="viewer-contrast">100%</output></label>
+                  </div>
+                </div>
                 <p id="image-empty" class="hint" hidden>Upload an angiogram to begin.</p>
                 <div class="image-stage cine-image" id="image-stage">
-                  <canvas id="viewer" width="512" height="512" aria-label="Cine frame and vessel markers"></canvas>
+                  <div id="viewer-surface" class="viewer-surface" tabindex="0" aria-label="Angiogram viewport" aria-keyshortcuts="ArrowLeft ArrowRight Space + - 0">
+                    <canvas id="viewer" width="512" height="512" aria-label="Cine frame and vessel markers"></canvas>
+                  </div>
                   <p id="frame-message" role="status" hidden></p>
                 </div>
                 <div class="cine-frame actions" id="frame-controls">
+                  <button type="button" class="secondary small" id="play-cine" aria-pressed="false">Play</button>
                   <button type="button" class="secondary small" id="previous-frame" aria-label="Previous frame">‹</button>
                   <label for="frame">Frame</label><input type="range" id="frame" min="0" max="0" value="0" step="1">
                   <output id="frame-readout" for="frame">—</output>
                   <button type="button" class="secondary small" id="next-frame" aria-label="Next frame">›</button>
-                  <button type="button" class="secondary small" id="reference-frame" hidden>Show trace</button>
+                  <select id="cine-speed" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+                </div>
+                <div class="viewer-frame-meta" id="viewer-frame-meta" hidden>
+                  <span id="cine-fps"></span>
+                  <span id="viewer-reference"></span>
+                  <button type="button" class="secondary small" id="reference-frame" hidden>Return to reference</button>
+                </div>
                 </div>
                 <p id="precheck-advisory" class="hint" hidden></p>
                 <details id="landmark-key" hidden><summary>Landmarks</summary><ol></ol></details>
@@ -180,6 +210,7 @@
           </div>
         </div>
       </div>
+    <dialog id="viewer-dialog" class="viewer-dialog" aria-label="Expanded angiogram"></dialog>
     <footer id="test-tools" hidden>
       <details id="developer" hidden>
         <summary>Test scenarios</summary>

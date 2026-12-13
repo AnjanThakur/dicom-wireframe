@@ -96,6 +96,7 @@ async function setup(page, { twoSeries = false } = {}) {
   };
   model.reselect = async () => {
     await page.locator('#edit-selection').click();
+    await page.locator('#viewer').scrollIntoViewIfNeeded();
     const box = await page.locator('#viewer').boundingBox();
     for (let i = 0; i < 6; i++) await page.mouse.click(box.x + box.width * (.3 + i * .05), box.y + box.height * (.3 + i * .05));
     await page.locator('#confirm-seeds').click();

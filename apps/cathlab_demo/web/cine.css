@@ -30,6 +30,31 @@
 .cine #branch-group, .cine #stent-diameter { width: 112px; }
 .cine .cine-image { margin: 0; }
 .cine #viewer { max-height: min(64vh, 600px); }
+.viewer-pane { min-width: 0; display: grid; gap: 7px; }
+.viewer-surface { width: 100%; min-width: 0; overflow: hidden; touch-action: none; }
+.viewer-surface:focus-visible { outline-offset: -3px; outline: 3px solid #68c8ea; }
+.viewer-surface[data-tool="pan"] #viewer { cursor: grab; }
+.viewer-surface[data-tool="pan"].dragging #viewer { cursor: grabbing; }
+.viewer-surface[data-tool="zoom"] #viewer { cursor: zoom-in; }
+.viewer-toolbar, .viewer-tool-group, .viewer-adjustments, .viewer-frame-meta {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+}
+.viewer-toolbar { padding: 7px; background: #f1f6f7; border: 1px solid var(--line); border-radius: 8px; }
+.viewer-tool-group + .viewer-tool-group { border-inline-start: 1px solid var(--line); padding-inline-start: 6px; }
+.viewer-toolbar button { white-space: nowrap; min-height: 31px; }
+.viewer-toolbar button[aria-pressed="true"] { background: var(--teal-soft); border-color: var(--teal); color: var(--teal-hover); }
+.viewer-toolbar output, .viewer-frame-meta { font-size: 12px; color: var(--subtle); font-variant-numeric: tabular-nums; }
+.viewer-adjustments { flex: 1 1 100%; gap: 6px 14px; }
+.viewer-adjustments label { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+.viewer-adjustments input { width: 75px; }
+.viewer-adjustments output { min-width: 33px; }
+.viewer-frame-meta > span:not(:empty) { border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; }
+.viewer-frame-meta .small { margin-inline-start: auto; }
+.viewer-dialog { width: min(1400px, calc(100vw - 22px)); height: calc(100dvh - 18px); max-width: none; max-height: calc(100dvh - 18px); border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: #f7fafb; margin: auto; }
+.viewer-dialog::backdrop { background: #0b1b27d9; }
+.cine .viewer-dialog .viewer-pane { height: 100%; grid-template-rows: auto minmax(120px, 1fr) auto auto; }
+.cine .viewer-dialog #image-stage { min-height: 0; }
+.cine .viewer-dialog #viewer-surface, .cine .viewer-dialog #viewer { height: 100%; max-height: none; }
 .cine-frame { flex-wrap: nowrap; align-items: center; }
 .cine-frame label, .cine-frame output { white-space: nowrap; color: var(--subtle); font-size: 12px; }
 .cine-frame input { min-width: 38px; flex: 1; }
@@ -69,6 +94,7 @@
   .cine-frame { flex-wrap: wrap; }
   .cine-frame input { min-width: 64px; }
 }
+.cine-frame #cine-speed { width: auto; min-width: 53px; padding-inline: 5px; }
 
 .case-state {
   display: inline-block;

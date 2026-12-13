@@ -425,3 +425,15 @@ Implementation references use [cine.js](../apps/cathlab_demo/web/cine.js) unless
 | UC10-05 | Health, case-status and conflict reconciliation use the shared formatter. Four browser cases passed, including a repeated health 503, transient badge failure, stale badge failure and a failed follow-up GET after a 409. Identical notices retain one live-region entry. | Implemented but not fully verified. Background envelope handling now has direct evidence. Production gateway and exhaustive status combinations remain unverified. |
 
 UC06-01 remains externally blocked. [Correction tests](../apps/cathlab_demo/tests/browser/background-errors.spec.cjs)
+
+## Phase 2 viewer acceptance
+
+Phase 2 extends the usability inventory without adding to the 70 frozen criteria. [Executed evidence and limits](PHASE_2_ACCEPTANCE.md)
+
+| Scope | Current implementation and acceptance evidence |
+|---|---|
+| UC02-01/02 and viewer playback | Monotonic metadata-driven playback, explicit seek/pause and a bounded cache. Browser exercises all 87 positions, speeds, end/replay, unavailable FPS, slow or missing frames and stale rendering. |
+| UC03-01/02/04/06 and draft safety | Shared inverse transform, off-image rejection and a draft frame lock. Browser captures the submitted source pixels after zoom and pan, and checks that other tools do not place seeds. |
+| UC04-01/02 and X01 | One Canvas composite and explicit reference identity. Browser checks DPR 1/2, letterbox layouts, zoom, pan, resize, graph-hover marker and reference-only geometry. |
+| X07 and viewer cleanup | Existing session ownership extended to cancelled playback, acquisition switches, hidden-page pause, session expiry and delayed frame loads. |
+| Viewer usability | Tool selection, scoped shortcuts, fit/reset, display-only brightness and contrast, expanded viewing with Escape and retained state. Synthetic screenshots and direct pixel checks document the behavior. |

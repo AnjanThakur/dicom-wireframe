@@ -134,3 +134,7 @@ Two fixture observations remain for contract-owner review. S13 lists a 60-sample
 | CI-25–28 | Future product and backend requirements. Cardiac/acquisition semantics, abstention, sizing thresholds, and actual post-stent/deployment workflows stay outside v1. No new inference added. |
 
 The range controls now retain the untouched server endpoint exactly. In the unchanged S0 mock, 26.343826–41.001259 mm returns true, 26.344–41.001 mm returns false, and 31.3–35.3 mm returns false. UC06-01 remains blocked for the exact rounded example pending owner clarification. No local tolerance was added.
+
+## Phase 2 scope and carried dependencies
+
+The separate pre-viewer correction adds representative background error rendering and deduplication to CI-07. Production gateway and exhaustive combinations remain open. The viewer uses authoritative FPS and source dimensions and leaves playback disabled when FPS is missing or invalid. It adds no assumptions about cardiac phase or acquisition lineage. CI-08, CI-13, CI-14, CI-15, CI-18 and UC06-01 remain open. Viewer tests use synthetic PNGs and exercise UI projection and state.

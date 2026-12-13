@@ -1,0 +1,59 @@
+import { landmarksAtPixels, pixelPoint, validAxis } from "./extraction-display.mjs";
+
+function dot(ink, x, y, color, radius) {
+  ink.beginPath();
+  ink.arc(x, y, radius, 0, 2 * Math.PI);
+  ink.fillStyle = color;
+  ink.fill();
+}
+
+function label(ink, text, x, y, font, fill, stroke) {
+  ink.font = font;
+  ink.fillStyle = fill;
+  ink.strokeStyle = stroke;
+  ink.lineWidth = 1;
+  ink.strokeText(text, x, y);
+  ink.fillText(text, x, y);
+}
+
+export function paintOverlay(ink, { width, height, geometry, marks, accepted, hoveredArc }) {
+  if (Array.isArray(geometry?.centerline_px)) {
+    ink.beginPath();
+    let connected = false;
+    for (const point of geometry.centerline_px) {
+      if (!pixelPoint(point, width, height)) { connected = false; continue; }
+      if (connected) ink.lineTo(point.x_px, point.y_px);
+      else ink.moveTo(point.x_px, point.y_px);
+      connected = true;
+    }
+    ink.strokeStyle = "#66ead5";
+    ink.lineWidth = 2;
+    ink.stroke();
+  }
+  const landmarks = landmarksAtPixels(geometry, width, height);
+  landmarks.forEach(({ point }, index) => {
+    dot(ink, point.x_px, point.y_px, "#ffd58a", 4);
+    label(ink, String(index + 1), point.x_px + 6, point.y_px - 4, "bold 10px Segoe UI, sans-serif", "#fff4d9", "#172f3d");
+  });
+  const arc = geometry?.arc_length_mm;
+  if (hoveredArc !== null && validAxis(arc) && arc.length === geometry.centerline_px?.length) {
+    const point = geometry.centerline_px[arc.findIndex(value => value >= hoveredArc)];
+    if (pixelPoint(point, width, height)) dot(ink, point.x_px, point.y_px, "#fff2a7", 5);
+  }
+  let vesselNumber = 0;
+  for (const marker of marks) {
+    dot(ink, marker.x_px, marker.y_px, marker.role ? "#ffbd83" : accepted ? "#6aebd5" : "#fff2a7", 4);
+    const text = marker.role ? `B${marker.branch_group_id.split("-").at(-1)}` : String(++vesselNumber);
+    label(ink, text, marker.x_px + 6, marker.y_px - 4, "bold 12px Segoe UI, sans-serif", "#101c25", "#f9ffff");
+  }
+  return landmarks;
+}
+
+export function paintFrame(ink, image, { brightness, contrast }) {
+  ink.clearRect(0, 0, ink.canvas.width, ink.canvas.height);
+  if (!image) return;
+  ink.save();
+  if (brightness !== 100 || contrast !== 100) ink.filter = `brightness(${brightness}%) contrast(${contrast}%)`;
+  ink.drawImage(image, 0, 0);
+  ink.restore();
+}

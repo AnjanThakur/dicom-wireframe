@@ -18,6 +18,7 @@ const waitForImage = page => expect.poll(() => page.locator('#viewer').evaluate(
   canvas.getContext('2d').getImageData(256, 256, 1, 1).data[3])).toBe(255);
 
 async function clickDetector(page, x, y) {
+  await page.locator('#viewer').scrollIntoViewIfNeeded();
   const box = await page.locator('#viewer').boundingBox();
   const scale = Math.min(box.width / 512, box.height / 512);
   await page.mouse.click(box.x + (box.width - 512 * scale) / 2 + x * scale,

@@ -1,8 +1,12 @@
-import { landmarksAtPixels, pixelPoint, sampledValues, validAxis } from './extraction-display.mjs';
+import { pixelPoint, sampledValues } from './extraction-display.mjs';
 import { createSession, StaleOperation } from './session.mjs';
 import { createApiClient, json } from './api-client.mjs';
 import { createJobPoller, terminal } from './job-poller.mjs';
 import { auditFields, simulationRecords, validCurve, validDiameter, validInterval, validReport } from './result-integrity.mjs';
+import { createPlayback, validFps } from './cine-playback.mjs';
+import { createFrameCache, decodeFrame } from './frame-cache.mjs';
+import { attachViewer } from './viewer-interaction.mjs';
+import { paintFrame, paintOverlay } from './viewer-overlay.mjs';
 const $ = id => document.getElementById(id);
 const titles = { precheck: "Image check", stage_a: "Preparing the vessel", stage_b: "Analysis", stage_v: "Simulation" };
 const inaccessibleCases = new Set();
@@ -16,7 +20,7 @@ const ink = viewer.getContext("2d");
 const chart = $("cine-chart");
 const tabs = [...document.querySelectorAll("[data-view]")];
 const state = {
-  case: null, series: null, frame: 0, images: new Map(), marks: [], seedFrame: null,
+  case: null, series: null, frame: 0, marks: [], seedFrame: null,
   accepted: false, shownFrame: null, jobs: [], extraction: null, results: null, interval: null,
   evaluation: null, simulations: [], simulatedId: "", view: "results", sample: 0,
   epoch: 0, busy: false, compute: true, registry: {}, config: {}, hoveredArc: null,
@@ -38,6 +42,28 @@ let pollingInterrupted = false;
 let pollingNotice = "";
 let disposed = false;
 let healthSequence = 0;
+let frameSequence = 0;
+let shownImage = null;
+const frameCache = createFrameCache();
+const viewerEvents = new AbortController();
+const playback = createPlayback({ advance: index => setFrame(index, true), onChange: renderFrameControls });
+const viewport = attachViewer({
+  canvas: viewer, surface: $("viewer-surface"), pane: $("viewer-pane"), dialog: $("viewer-dialog"),
+  controls: {
+    tools: document.querySelectorAll("[data-viewer-tool]"), zoomIn: $("viewer-zoom-in"),
+    zoomOut: $("viewer-zoom-out"), zoomValue: $("viewer-zoom-value"), brightness: $("viewer-brightness"),
+    contrast: $("viewer-contrast"), reset: $("viewer-reset"), expand: $("viewer-expand"),
+  },
+  onDisplay: () => {
+    $("brightness-value").textContent = `${viewport.display.brightness}%`;
+    $("contrast-value").textContent = `${viewport.display.contrast}%`;
+    drawFrame(shownImage);
+  },
+  onFrameKey: key => {
+    if (key === " ") togglePlayback();
+    else setFrame(state.frame + (key === "ArrowRight" ? 1 : -1));
+  },
+});
 const poller = createJobPoller({ request: (...args) => request(...args),
   owns: context => session.owns(context) && !state.case?.archived,
   onConnection: (interrupted, error) => {
@@ -88,7 +114,9 @@ function invalidateOperations() {
   session.invalidate();
   for (const scope of backgroundNotices.keys()) if (scope !== "health") backgroundNotices.delete(scope);
   renderBackground();
-  state.images = new Map();
+  playback.pause();
+  frameSequence += 1;
+  frameCache.clear();
   refreshSequence += 1;
   clearTimeout(landingTimer);
   evaluationSequence += 1;
@@ -374,8 +402,11 @@ function clearOutputs() {
 
 function resetSeries(series) {
   state.series = series || null;
-  Object.assign(state, { frame: 0, images: new Map(), marks: [], seedFrame: null, shownFrame: null,
+  Object.assign(state, { frame: 0, marks: [], seedFrame: null, shownFrame: null,
     accepted: false, editBackup: null });
+  shownImage = null;
+  $("cine-speed").value = "1";
+  viewport.reset();
   $("branch-options").open = false;
   $("image-details").open = false;
   $("result-details").open = false;
@@ -518,48 +549,48 @@ async function startJob(path, body) {
   return job;
 }
 
-function frameImage(index) {
-  if (!state.images.has(index)) {
-    const cache = state.images;
-    const promise = request(`${seriesPath()}/frames/${index}`, {}, "/api/v1", "image").then(async blob => {
-      const image = new Image();
-      const url = URL.createObjectURL(blob);
-      try {
-        image.src = url;
-        await image.decode();
-        return image;
-      } finally { URL.revokeObjectURL(url); }
-    });
-    promise.catch(() => { if (cache.get(index) === promise) cache.delete(index); });
-    state.images.set(index, promise);
-  }
-  return state.images.get(index);
+function frameImage(index, foreground = true) {
+  const context = session.capture();
+  const path = seriesPath();
+  return frameCache.request(index, async () => {
+    session.assert(context);
+    const blob = await request(`${path}/frames/${index}`, {}, "/api/v1", "image");
+    const image = await decodeFrame(blob);
+    session.assert(context);
+    return image;
+  }, foreground);
 }
 
 async function loadFrame() {
-  if (disposed) return;
-  if (!state.series) return drawFrame();
+  if (disposed || !state.series) return;
+  if (state.shownFrame === state.frame && shownImage) {
+    drawFrame(shownImage);
+    return;
+  }
   const context = session.capture();
-  const { frame, epoch, images, series } = state;
+  const frame = state.frame;
+  const sequence = ++frameSequence;
+  const current = () => session.owns(context) && sequence === frameSequence && frame === state.frame;
   try {
-    const image = await frameImage(frame);
-    if (!session.owns(context) || epoch !== state.epoch || frame !== state.frame || images !== state.images) return;
-    viewer.width = image.naturalWidth;
-    viewer.height = image.naturalHeight;
+    const image = frameCache.peek(frame) || await frameImage(frame);
+    if (!current()) return;
+    if (viewer.width !== image.naturalWidth) viewer.width = image.naturalWidth;
+    if (viewer.height !== image.naturalHeight) viewer.height = image.naturalHeight;
     $("frame-message").hidden = true;
-    drawFrame(image);
+    shownImage = image;
     state.shownFrame = frame;
-    for (const index of [frame - 1, frame + 1, frame + 2]) {
-      if (index >= 0 && index < series.n_frames) frameImage(index);
-    }
-    for (const index of images.keys()) if (Math.abs(index - frame) > 4) images.delete(index);
+    drawFrame(image);
+    const neighbors = [frame + 1, frame + 2, frame - 1].filter(index => index >= 0 && index < state.series.n_frames);
+    frameCache.retainPrefetch(neighbors);
+    for (const index of neighbors) frameImage(index, false).catch(() => {});
   } catch (error) {
-    if (!session.owns(context) || epoch !== state.epoch || frame !== state.frame || images !== state.images) return;
-    drawFrame();
+    if (!current()) return;
+    shownImage = null;
     state.shownFrame = null;
+    drawFrame();
     if ([401, 403, 503].includes(error.status)) {
       await recover(error);
-      if (!session.owns(context)) return;
+      if (!current()) return;
     }
     const notice = errorNotice(error);
     $("frame-message").textContent = [error.payload && notice.user_message, notice.remediation,
@@ -568,107 +599,99 @@ async function loadFrame() {
   }
 }
 
-function setFrame(index) {
-  if (disposed) return;
-  if (!state.series) return;
-  state.frame = Math.min(state.series.n_frames - 1, Math.max(0, index));
+function draftLocked() {
+  return tracing() && !state.accepted && state.marks.length > 0;
+}
+
+function canPlay() {
+  return !disposed && state.series?.n_frames > 1 && validFps(state.series.fps) && !tracing();
+}
+
+function togglePlayback() {
+  if (playback.playing) { playback.pause(); return; }
+  if (!canPlay()) return;
+  const { series } = state;
+  if (state.frame === series.n_frames - 1) void setFrame(0);
+  playback.start({ frame: state.frame, frameCount: series.n_frames,
+    frameRate: series.fps, multiplier: Number($("cine-speed").value) });
+}
+
+function setFrame(index, fromPlayback = false) {
+  if (disposed || !state.series || !Number.isInteger(index)) return;
+  if (!fromPlayback) playback.pause();
+  const target = Math.min(state.series.n_frames - 1, Math.max(0, index));
+  if (draftLocked() && target !== state.seedFrame) {
+    renderFrameControls();
+    return;
+  }
+  state.frame = target;
   state.hoveredArc = null;
-  $("frame-message").hidden = true;
-  if (state.shownFrame !== state.frame) drawFrame();
+  if (state.shownFrame !== state.frame) {
+    state.shownFrame = null;
+    shownImage = null;
+    drawFrame();
+    if (!frameCache.peek(target)) {
+      const status = $("frame-message");
+      if (status.textContent !== "Loading frame…") status.textContent = "Loading frame…";
+      status.hidden = false;
+    }
+  }
   renderFrameControls();
-  loadFrame();
+  return loadFrame();
 }
 
 function drawFrame(image) {
-  ink.clearRect(0, 0, viewer.width, viewer.height);
+  paintFrame(ink, image, viewport.display);
   const legend = $("landmark-key");
   legend.hidden = true;
   if (!image) return;
-  ink.drawImage(image, 0, 0);
   const { width, height } = viewer;
   const extraction = state.extraction;
   const geometry = extraction?.reference_frame_index === state.frame
     && extraction.frame_size_px?.[0] === width && extraction.frame_size_px?.[1] === height
     ? extraction.vessel_geometry_display : null;
-  if (Array.isArray(geometry?.centerline_px)) {
-    ink.beginPath();
-    let connected = false;
-    for (const point of geometry.centerline_px) {
-      if (!pixelPoint(point, width, height)) { connected = false; continue; }
-      if (connected) ink.lineTo(point.x_px, point.y_px);
-      else ink.moveTo(point.x_px, point.y_px);
-      connected = true;
-    }
-    ink.strokeStyle = "#66ead5";
-    ink.lineWidth = 2;
-    ink.stroke();
-    const landmarks = landmarksAtPixels(geometry, width, height);
-    if (landmarks.length) {
-      ink.font = "bold 10px Segoe UI, sans-serif";
-      landmarks.forEach(({ point }, index) => {
-        dot(point.x_px, point.y_px, "#ffd58a", 4);
-        ink.strokeStyle = "#172f3d";
-        ink.fillStyle = "#fff4d9";
-        const label = String(index + 1);
-        ink.strokeText(label, point.x_px + 6, point.y_px - 4);
-        ink.fillText(label, point.x_px + 6, point.y_px - 4);
-      });
-      const list = legend.querySelector("ol");
-      if (legend.dataset.content !== JSON.stringify(landmarks)) {
-        legend.dataset.content = JSON.stringify(landmarks);
-        list.replaceChildren(...landmarks.map(({ kind, id }) => {
-          const item = document.createElement("li");
-          item.textContent = `${formatStatus(kind)} · ${id}`;
-          return item;
-        }));
-      }
-      legend.querySelector("summary").textContent = `Landmarks · reference frame ${state.frame}`;
-      legend.hidden = false;
-    }
-    if (state.hoveredArc !== null && validAxis(geometry.arc_length_mm)
-      && geometry.arc_length_mm.length === geometry.centerline_px.length) {
-      const index = geometry.arc_length_mm.findIndex(arc => arc >= state.hoveredArc);
-      const point = geometry.centerline_px[index];
-      if (pixelPoint(point, width, height)) dot(point.x_px, point.y_px, "#fff2a7", 5);
-    }
+  const landmarks = paintOverlay(ink, { width, height, geometry,
+    marks: state.seedFrame === state.frame ? state.marks : [], accepted: state.accepted, hoveredArc: state.hoveredArc });
+  if (!landmarks.length) return;
+  const content = JSON.stringify(landmarks);
+  if (legend.dataset.content !== content) {
+    legend.dataset.content = content;
+    legend.querySelector("ol").replaceChildren(...landmarks.map(({ kind, id }) => {
+      const item = document.createElement("li");
+      item.textContent = `${formatStatus(kind)} · ${id}`;
+      return item;
+    }));
   }
-  if (state.seedFrame === state.frame) {
-    let vesselNumber = 0;
-    for (const marker of state.marks) {
-      dot(marker.x_px, marker.y_px, marker.role ? "#ffbd83" : state.accepted ? "#6aebd5" : "#fff2a7", 4);
-      ink.font = "bold 12px Segoe UI, sans-serif";
-      ink.fillStyle = "#101c25";
-      ink.strokeStyle = "#f9ffff";
-      const label = marker.role ? `B${marker.branch_group_id.split("-").at(-1)}` : String(++vesselNumber);
-      ink.strokeText(label, marker.x_px + 6, marker.y_px - 4);
-      ink.fillText(label, marker.x_px + 6, marker.y_px - 4);
-    }
-  }
+  legend.querySelector("summary").textContent = `Landmarks · reference frame ${state.frame}`;
+  legend.hidden = false;
 }
 
-function dot(x, y, color, radius) {
-  ink.beginPath();
-  ink.arc(x, y, radius, 0, 2 * Math.PI);
-  ink.fillStyle = color;
-  ink.fill();
-  ink.strokeStyle = "#172f3d";
-  ink.lineWidth = 1;
-  ink.stroke();
+function referenceFrame() {
+  return state.seedFrame ?? state.extraction?.reference_frame_index;
 }
 
 function renderFrameControls() {
   const count = state.series?.n_frames || 0;
+  const locked = draftLocked();
+  if (!canPlay() && playback.playing) playback.pause();
   $("image-stage").hidden = !count;
   $("image-empty").hidden = Boolean(count);
-  $("frame-controls").hidden = !count;
+  for (const id of ["frame-controls", "viewer-toolbar", "viewer-frame-meta"]) $(id).hidden = !count;
   $("frame-readout").textContent = count ? `${state.frame} / ${count - 1}` : "";
   $("frame").max = Math.max(0, count - 1);
   $("frame").value = state.frame;
-  $("frame").disabled = !count;
-  $("previous-frame").disabled = !count || state.frame === 0;
-  $("next-frame").disabled = !count || state.frame >= count - 1;
-  const reference = state.extraction?.reference_frame_index ?? state.seedFrame;
-  $("reference-frame").hidden = reference == null || reference === state.frame;
+  $("frame").disabled = !count || locked;
+  $("previous-frame").disabled = !count || locked || state.frame === 0;
+  $("next-frame").disabled = !count || locked || state.frame >= count - 1;
+  $("play-cine").textContent = playback.playing ? "Pause" : "Play";
+  $("play-cine").setAttribute("aria-pressed", String(playback.playing));
+  $("play-cine").disabled = !canPlay();
+  $("play-cine").title = tracing() ? "Playback is paused while tracing." : !validFps(state.series?.fps) ? "Acquisition frame rate unavailable." : "";
+  $("cine-speed").disabled = !canPlay();
+  $("cine-fps").textContent = count ? `${count} frames · ${validFps(state.series.fps) ? Number(state.series.fps.toFixed(2)) + " fps" : "Frame rate unavailable"}` : "";
+  const reference = referenceFrame();
+  $("viewer-reference").textContent = reference == null ? "" : locked ? `Draft locked to frame ${reference}` : `Reference frame ${reference}`;
+  $("reference-frame").hidden = reference == null || reference === state.frame || locked;
   viewer.classList.toggle("editing", Boolean(count && tracing() && writable()));
 }
 
@@ -1055,16 +1078,13 @@ function evaluateLanding() {
 }
 
 viewer.addEventListener("click", event => {
-  if (!state.series || !tracing() || !writable() || state.shownFrame !== state.frame) return;
-  const box = viewer.getBoundingClientRect();
-  const scale = Math.min(box.width / viewer.width, box.height / viewer.height);
-  const x = (event.clientX - box.left - (box.width - viewer.width * scale) / 2) / scale;
-  const y = (event.clientY - box.top - (box.height - viewer.height * scale) / 2) / scale;
-  if (x < 0 || x >= viewer.width || y < 0 || y >= viewer.height) return;
+  if (!state.series || !tracing() || !writable() || playback.playing || state.shownFrame !== state.frame) return;
+  const point = viewport.sourcePoint(event.clientX, event.clientY);
+  if (!point) return;
   if (state.seedFrame !== state.frame || state.accepted) state.marks = [];
   state.seedFrame = state.frame;
   state.accepted = false;
-  state.marks.push({ x_px: x, y_px: y, ...($("seed-kind").value === "vessel" ? {} : {
+  state.marks.push({ ...point, ...($("seed-kind").value === "vessel" ? {} : {
     role: $("seed-kind").value, branch_group_id: `branch-${$("branch-group").value || "1"}`,
   }) });
   $("selection-notices").replaceChildren();
@@ -1122,7 +1142,9 @@ $("delete-series").addEventListener("click", () => act(async () => {
 $("previous-frame").addEventListener("click", () => setFrame(state.frame - 1));
 $("next-frame").addEventListener("click", () => setFrame(state.frame + 1));
 $("frame").addEventListener("input", event => setFrame(Number(event.target.value)));
-$("reference-frame").addEventListener("click", () => setFrame(state.extraction?.reference_frame_index ?? state.seedFrame));
+$("reference-frame").addEventListener("click", () => setFrame(referenceFrame()));
+$("play-cine").addEventListener("click", togglePlayback, { signal: viewerEvents.signal });
+$("cine-speed").addEventListener("change", event => playback.setSpeed(Number(event.target.value)), { signal: viewerEvents.signal });
 $("precheck").addEventListener("click", () => act(() => startJob(`${seriesPath()}/precheck`, {}), $("acquisition-notices"), "precheck"));
 $("seed-kind").addEventListener("change", event => { $("branch-group-field").hidden = event.target.value === "vessel"; });
 $("branch-options").addEventListener("toggle", event => {
@@ -1353,9 +1375,12 @@ async function initialize() {
 }
 initialize();
 const healthTimer = setInterval(checkHealth, 12000);
+document.addEventListener("visibilitychange", () => { if (document.hidden) playback.pause(); }, { signal: viewerEvents.signal });
 window.addEventListener('pagehide', () => {
   disposed = true;
   invalidateOperations();
+  viewerEvents.abort();
+  viewport.dispose();
   session.dispose();
   submittedParams.clear();
   clearInterval(healthTimer);

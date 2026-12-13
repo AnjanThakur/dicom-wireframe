@@ -1,6 +1,6 @@
 # Implementation plan
 
-The initial audit baseline was `60a5aa322bc1af243514706a3e760b5e785d7ace` on 2026-12-10. Phase 0 and Batches 1A–1E are complete for review. The Phase 1 exit recommendation is conditional. Phase 2 is pending separate approval. [Phase 1 acceptance](PHASE_1_ACCEPTANCE.md)
+The initial audit baseline was `60a5aa322bc1af243514706a3e760b5e785d7ace` on 2026-12-10. The owner conditionally accepted Phase 1 synthetic behavior and approved Phase 2. The professional viewer is now implemented for review. Phase 3 remains pending. [Phase 1 acceptance](PHASE_1_ACCEPTANCE.md) · [Phase 2 acceptance](PHASE_2_ACCEPTANCE.md)
 
 ## Proposed first development phase: mandatory compliance
 
@@ -79,3 +79,5 @@ Batch 1C linked detector-pixel landmarks to their displayed key, kept chart data
 Batch 1D adds normal-mode audit access and validates the current report before exporting its original bytes. Stage V requires a verified current baseline, a valid interval and compatible public records. Landing evaluation uses release-triggered sliders and displays the server's clearance and notices. Phase 1E retains the frozen fixture discrepancies recorded in the contract issues. Direct graph dragging and vessel-region overlays remain Phase 5 work.
 
 Batch 1E exercised the entire synthetic frontend workflow and mapped all 70 criteria and 17 scenarios to current evidence. The exit review retains the rounded landing boundary, background envelope coverage, and external lineage issues. The next viewer phase remains separately scoped and gated on owner review.
+
+The separately checkpointed Phase 1 correction extended representative error-envelope handling before viewer implementation. Phase 2 adds source-pixel transforms, bounded asynchronous playback, explicit tool modes, display adjustments and single-pane expansion. Phase 3 remains separately scoped to individual seed manipulation and editing history.
