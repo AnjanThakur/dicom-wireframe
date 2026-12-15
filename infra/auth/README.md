@@ -1,3 +1,5 @@
+> M3 current scope: add `compose.m3.yaml` to the base and M2 overlay for the explicitly synthetic, assertion-verifying API upstream. Follow [M3 acceptance/runbook](../../docs/AUTH_M3_ACCEPTANCE.md). Production forwarding and full clinical frontend integration are not enabled. Preserve existing secrets, replay state and named volumes.
+
 > M2 update (2026-12-15): this document describes the preserved M1 base stack. The new optional `compose.gateway.yaml` overlay now uses loopback port 8443. Follow [AUTH_M2_ACCEPTANCE.md](../../docs/AUTH_M2_ACCEPTANCE.md) for exact gateway setup/testing/shutdown; base-stack-only unused-port statements below are historical M1 scope. No clinical proxy or production deployment is provided.
 
 # Local authentication infrastructure (M1)

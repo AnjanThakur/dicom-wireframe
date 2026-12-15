@@ -177,3 +177,22 @@ The M1 probe is **IdP-only** and cannot be cited as gateway login, session, CSRF
 | Restart/storage loss | Real container/process restart retains browser session/CSRF; migrations/checksums/least privilege verified | Multi-instance stress, backups, failover and rotation recovery remain unverified |
 
 Clinical case authorization, identity assertions, proxy byte fidelity, direct backend denial and full frontend recovery remain unimplemented. No MFA enrollment, clinical safety/regulatory or production security approval is implied.
+
+
+## 10. M3 verified synthetic boundary - 2026-12-15
+
+M3 9a8ab1b / AUTH_M3_ACCEPTANCE.md adds 103 genuine HTTP negatives/positives to the retained 84 auth tests; all 197 original regressions also pass. Applicable live checks: 10 M2 and 11 M3, all exit 0.
+
+| Threat | Executed M3 control/evidence | Remaining scope |
+|---|---|---|
+| Anonymous/revoked identity reaches clinical APIs | Session before contact and after pending body; health/reason registry protected | Advanced provider revalidation is future work |
+| Browser identity/header spoofing | Only server session signs; Cookie/Authorization/identity/forwarding/hop headers stripped | Real backend protocol/peer TLS agreement open |
+| Forged/reused/misbound service request | Dedicated RS256, issuer/audience/time/jti/method/raw-target/body/header checks; atomic durable/concurrent replay rejection | Synthetic profile only; no production rotation/HA/rollback recovery approval |
+| Cross-owner case/resource access | Separate fixture ownership across acquisitions/frames/jobs/artifacts; admin denied too | Original shared mock is not authorization evidence; actual clinical backend remains unverified |
+| Wrong upstream silently ignores assertion | Required verified-profile compatibility acknowledgement, unaware-upstream negative | Marker is not cryptographic peer authentication |
+| Upload CSRF/oversize/path/SSRF | Exact Origin/token/Sec-Fetch, multipart bytes retained, fixed origin + frozen policy, bounded D spooling/admission | CI-35 generic denial representation; CI-41 identifier/payload bounds |
+| Artifact corruption/cookie injection | Raw PNG/report/compressed/conditional/error byte tests, no Set-Cookie/redirect leakage | Backend medical meaning, full-size throughput and load not established |
+| Timeout replay/resource leak | Total DB-through-delivery deadline, unknown mutation commits once, failed/disconnected streams close resources and log abort outcome | M4 reconciliation/longer paired budgets and production overload handling |
+| Sensitive log disclosure | Captured HTTP and live gateway scans: no secrets, assertions, callbacks, raw query/body or internal URLs | Retention/access/SIEM remain future operational decisions |
+
+M3 has no complete clinical frontend, periodic IdP lifecycle revalidation, actual clinical authorization or deployment acceptance. C space remains constrained; temporary data was kept on D with no unrelated cleanup or system-setting changes.

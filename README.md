@@ -94,6 +94,6 @@ The demo uses manual artery labeling and frame-specific traces. It provides imag
 The bundled single-frame JPEG is [High degree stenosis in proximal LAD.jpg by 6129bm, Wikimedia Commons](https://commons.wikimedia.org/wiki/File:High_degree_stenosis_in_proximal_LAD.jpg), licensed under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). The copy in `apps/cathlab_demo/samples/public-lad.jpg` is unchanged. The app's displayed version applies a grayscale contrast stretch and draws a hand-marked trace as a separate overlay. The display adaptation is shared under the same license. The JPEG does not provide acquisition metadata or a verified measurement scale.
 
 
-## Local M2 authentication gateway
+## Local authentication gateway (M2/M3)
 
-The separate synthetic gateway is available at [127.0.0.1:8443](http://127.0.0.1:8443/), using the M1 Keycloak/PostgreSQL stack. It implements OIDC sign-in, server-side sessions, CSRF, /me and logout; it does not yet proxy or secure the existing clinical workspace. See [M2 acceptance and runbook](docs/AUTH_M2_ACCEPTANCE.md) and [gateway components](apps/auth_gateway/README.md). M3/full frontend integration and production/clinical approval remain pending.
+The separate gateway at [127.0.0.1:8443](http://127.0.0.1:8443/) retains M2 OIDC/session/CSRF and now has optional M3 API routing to an isolated, owner-aware synthetic upstream. It does not yet integrate or secure the existing clinical workspace frontend; the original mock remains a separate regression fixture. See [M3 acceptance and runbook](docs/AUTH_M3_ACCEPTANCE.md), [M2 core evidence](docs/AUTH_M2_ACCEPTANCE.md) and [gateway components](apps/auth_gateway/README.md). M4, real backend integration and production/clinical approval remain pending.

@@ -129,3 +129,8 @@ M0 records these as development decisions, not production policy. M1 adds the lo
 ### Current authentication implementation - M2, 2026-12-15
 
 M2 implementation 24d015d now supplies the separate local OIDC/session gateway described in AUTH_M2_ACCEPTANCE.md, with 84 new HTTP auth cases, 10 actual Keycloak gateway browser checks and the full 197-test baseline passing. M1 ACL/TEMP remediation is independently recorded. Secure opaque sessions, CSRF, expiry/revocation and /me are implemented; full clinical proxy/frontend auth, case authorization, advanced provider revalidation and production operations remain future milestones. Existing UI/mock/contract/fixtures/prototype are unchanged. M3 is not started; no production or clinical deployment approval is implied.
+
+
+### Current authentication implementation - M3, 2026-12-15
+
+M3 9a8ab1b adds explicitly synthetic authenticated API routing with a separate owner-aware/assertion-verifying fixture, not the unchanged shared mock. Frozen routes/bytes, session/CSRF, request binding/replay, private networking and bounded total transport deadlines are verified; /me stays gateway-owned. All 384 tests (197 baseline + 84 M2 + 103 M3), 10 M2 and 11 M3 live checks passed. Full evidence: AUTH_M3_ACCEPTANCE.md. Clinical UI/source, original resources/contract/fixtures/mock and prototype remain unchanged. CI-35/41 and real backend trust/operations remain open. M4, advanced revalidation and production/clinical integration have not begun.
