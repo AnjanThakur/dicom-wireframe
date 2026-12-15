@@ -51,3 +51,7 @@ Memory-only authentication bootstrap now gates clinical traffic; identity is ren
 Actual incremental evidence: 14 new Node tests passed (exit 0), six corrected real-HTTP browser scenarios passed (exit 0), plus two initial real-HTTP shell/render checks passed. The initial 27-browser development run had 21 passes and six fixture/assertion failures; all six corrections passed a focused rerun. An overlapping standalone run failed artifact cleanup due to shared Playwright output; authenticated results now have a separate output directory and subsequent browser runs are serialized. No failed run is counted as acceptance. Final complete runs remain pending.
 
 Remaining Stage D: complete 27 authenticated browser tests on final source; 140 standalone browser +44 retained Node +13 Python +84 M2 +103 M3 and 11 new serving tests; real Keycloak live scripts and M4 screenshots; static/smoke/integrity/secret checks; planning updates and final checkpoint. No M5 or push.
+
+### D1 — authenticated browser foundation
+
+Final corrected run: **27/27 passed**, one worker, exit 0, 1.3 minutes. `playwright.auth.config.cjs` uses a disposable real HTTP gateway, fake IdP and signature/ownership-aware fixture. No browser interception or product hooks. Test controls are stdin-only; test ports 8770/8771 are loopback only via a separate test overlay. Generated test DB is guarded as `cine_auth_m2_test`; never run concurrently with the API test suite. Synthetic fault deadlines are fixture-local. Retained baseline acceptance is still pending.

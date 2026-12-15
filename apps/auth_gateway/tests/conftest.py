@@ -33,10 +33,10 @@ from apps.auth_gateway.security import opaque
 
 
 class Server:
-    def __init__(self, app, cert=None, key=None, port=0):
+    def __init__(self, app, cert=None, key=None, port=0, host="127.0.0.1"):
         sock = socket.socket()
         sock.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
-        sock.bind(("127.0.0.1",port)); sock.listen(128)
+        sock.bind((host,port)); sock.listen(128)
         self.port = sock.getsockname()[1]
         self.origin = ("https" if cert else "http") + f"://127.0.0.1:{self.port}"
         cfg = uvicorn.Config(app, access_log=False, log_level="critical", proxy_headers=False, log_config=None,
