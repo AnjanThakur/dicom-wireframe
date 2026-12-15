@@ -23,6 +23,7 @@ function New-LocalSecret {
 }
 
 New-Item -ItemType Directory -Force -Path $secretsDirectory | Out-Null
+& (Join-Path $PSScriptRoot 'protect-secrets.ps1')
 
 if (-not $Force -and ((Test-Path $postgresPath) -or (Test-Path $keycloakPath))) {
     throw "Secret files already exist. Use -Force only to rotate local secrets; an existing PostgreSQL volume will then need an explicit destructive reset."

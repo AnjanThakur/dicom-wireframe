@@ -509,3 +509,6 @@ The next authorized milestone is M2 (gateway OIDC/session core), not started. Pr
 ### Checkpoint
 
 M1 is committed as a local checkpoint: `f5f476b1f53df1cf4a442bc0f6d57434b0a0e979` (`Add M1 local authentication infrastructure`, 18 files). This evidence update records the identifier. No remote push, gateway implementation, clinical-authorization claim or production-readiness claim is included.
+
+
+Independent M1 audit/remediation (2026-12-15): see [AUTH_M1_AUDIT.md](AUTH_M1_AUDIT.md). Windows secret ACL and runtime TEMP defects corrected; real IdP probe 18 PASS, exit 0.

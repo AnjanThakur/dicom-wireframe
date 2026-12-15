@@ -316,3 +316,6 @@ evidence, not gateway or clinical-authorization evidence.
 - Production IdP/tenant, TLS/CA, backend trust, session-store HA/backups,
   secret/key rotation, audit retention, operational ownership and clinical
   deployment approval remain unresolved.
+
+
+Independent M1 audit/remediation (2026-12-15): see [AUTH_M1_AUDIT.md](AUTH_M1_AUDIT.md). Windows secret ACL and runtime TEMP defects corrected; real IdP probe 18 PASS, exit 0.
