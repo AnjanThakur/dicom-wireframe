@@ -508,4 +508,4 @@ The next authorized milestone is M2 (gateway OIDC/session core), not started. Pr
 
 ### Checkpoint
 
-M1 is committed as a local checkpoint (identifier recorded in the follow-up evidence update). No remote push, gateway implementation, clinical-authorization claim or production-readiness claim is included.
+M1 is committed as a local checkpoint: `f5f476b1f53df1cf4a442bc0f6d57434b0a0e979` (`Add M1 local authentication infrastructure`, 18 files). This evidence update records the identifier. No remote push, gateway implementation, clinical-authorization claim or production-readiness claim is included.
