@@ -1,4 +1,4 @@
-# Independent M1 audit — 2026-12-15
+# Independent M1 audit â€” 2026-12-15
 
 Reviewed commits fb46de1..c640431 and live configuration, not only the prior report. Baseline clean on dicom-2, five local commits ahead of origin; no push.
 

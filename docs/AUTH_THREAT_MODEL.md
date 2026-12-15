@@ -159,3 +159,21 @@ The M1 probe is **IdP-only** and cannot be cited as gateway login, session, CSRF
 - Gateway-generated CSRF/origin failures are not clinical case-ownership failures and must not reuse `AUTHZ.NOT_OWNER` or invent `AUTH.FORBIDDEN`; the exact contract-compatible code remains open (CI-35).
 - The current mock and fixture mode do not implement auth/ownership and cannot be cited as authorization evidence.
 - `AUTH.FORBIDDEN` is not a frozen reason-registry code and is not part of this design. Only contract-documented HTTP-level codes may be used unless the owner approves a registry change.
+
+
+## 9. M2 executed controls and residual scope - 2026-12-15
+
+[AUTH_M2_ACCEPTANCE.md](AUTH_M2_ACCEPTANCE.md), implementation 24d015d, records 84 additional real HTTP/PostgreSQL tests and 10 actual gateway/Keycloak browser checks. Independent M1 permission defects and remediation are in AUTH_M1_AUDIT.md.
+
+| Threat | M2 executed evidence | Residual scope |
+|---|---|---|
+| Login CSRF/replay/concurrent exchange | Browser binding + atomic expiring transaction, state/nonce/S256, wrong-browser and callback race tests | Same-browser newer login supersedes an older pending login; rate limits M6 |
+| Forged/mixed identity | Established signature/issuer/audience/azp/nonce/time/at_hash/auth_time validation, algorithm/key negatives, approved roles only | Other provider profiles/MFA policy and account-lifecycle proof remain external/M5/M6 |
+| Fixation/session theft | Rotated 256-bit opaque IDs, hash-only storage, fixed cookie attributes and HttpOnly actual browser proof | Contract prevents __Host-; production TLS/host policy remains open |
+| CSRF/cross-origin mutation | Session-bound token, exact Origin/Sec-Fetch-Site/JSON checks and cross-session negatives | Future clinical proxy must preserve these; CI-35 clinical error code open |
+| Idle extension/revoked-cookie replay | Polling/GETs do not touch activity; server expiry, absolute cap, independent sessions and immediate local revocation | Frontend action integration and periodic provider revalidation remain M3/M4/M5 |
+| Infrastructure loss | Actual DB connection refusal and fake IdP HTTP outages/timeouts fail closed; provider logout failure preserves local logout | Local valid /me sessions do not periodically revalidate yet; shared-service failover/HA not tested |
+| Secret/log disclosure | Encrypted server payloads, restricted ignored files, captured-log test, real gateway log scan and staged secret scan | Production key rotation, retention, SIEM and container OS/supply-chain hardening remain open |
+| Restart/storage loss | Real container/process restart retains browser session/CSRF; migrations/checksums/least privilege verified | Multi-instance stress, backups, failover and rotation recovery remain unverified |
+
+Clinical case authorization, identity assertions, proxy byte fidelity, direct backend denial and full frontend recovery remain unimplemented. No MFA enrollment, clinical safety/regulatory or production security approval is implied.

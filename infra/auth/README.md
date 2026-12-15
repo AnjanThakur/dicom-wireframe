@@ -1,3 +1,5 @@
+> M2 update (2026-12-15): this document describes the preserved M1 base stack. The new optional `compose.gateway.yaml` overlay now uses loopback port 8443. Follow [AUTH_M2_ACCEPTANCE.md](../../docs/AUTH_M2_ACCEPTANCE.md) for exact gateway setup/testing/shutdown; base-stack-only unused-port statements below are historical M1 scope. No clinical proxy or production deployment is provided.
+
 # Local authentication infrastructure (M1)
 
 This directory is the **local, synthetic-only development foundation** for the

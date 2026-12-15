@@ -512,3 +512,14 @@ M1 is committed as a local checkpoint: `f5f476b1f53df1cf4a442bc0f6d57434b0a0e979
 
 
 Independent M1 audit/remediation (2026-12-15): see [AUTH_M1_AUDIT.md](AUTH_M1_AUDIT.md). Windows secret ACL and runtime TEMP defects corrected; real IdP probe 18 PASS, exit 0.
+
+
+## M2 complete for local review - 2026-12-15
+
+Latest status supersedes earlier historical M1/M2-not-started notes. Independent M1 audit corrected Windows secret ACLs and runtime TEMP in d4f239c/fa119ac, with an 18-check actual IdP probe exit 0. M2 implementation checkpoint is **24d015d**; full evidence/runbook: [AUTH_M2_ACCEPTANCE.md](AUTH_M2_ACCEPTANCE.md).
+
+Delivered separate FastAPI gateway, Authlib/HTTPX established OIDC/JOSE validation, PostgreSQL migrations/atomic expiring login transactions, hashed opaque sessions, fixed secure cookie, CSRF, exact /me, idle/absolute/SSO-age limits, explicit activity, independent sessions, immediate local revocation and safe audit logs. Private ops health and reproducible least-privilege overlay are in place. Existing clinical app, original package/fixtures/mock and geometric prototype are unchanged.
+
+Actual results: **84 new auth tests passed**; **10 actual gateway/Keycloak browser checks passed**, including real process restart and live log scan. Complete baseline **140 browser (one worker, 9.2m) + 44 Node + 13 Python = 197**, all exit 0. Static validation/smoke, isolated Windows/Linux 3.14.2 checks, pip check, runtime/test lock audits, live DB permissions and migration checksum passed. One Authlib HTTPX fallback deprecation remains documented. Original ZIP/PDF hashes match.
+
+Gateway, Keycloak and PostgreSQL are healthy; only gateway 127.0.0.1:8443 and Keycloak 127.0.0.1:8080 are published. Test containers remove themselves. Resource measurements and stop commands are in acceptance. M3 has not started. Clinical proxy/frontend auth, backend trust/ownership, advanced revalidation, institutional identity/TLS/operations and production/clinical approval remain open. Local checkpoints only; no remote push.

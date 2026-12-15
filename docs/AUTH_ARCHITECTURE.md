@@ -386,3 +386,16 @@ node infra/auth/scripts/verify-oidc.mjs
 ```
 
 Expected: Compose config valid; PostgreSQL healthy and `accepting connections`; Keycloak healthy; private readiness returns `HTTP/1.0 200 OK` with `"status": "UP"`; discovery issuer is exactly `http://127.0.0.1:8080/realms/cathlab`; the IdP probe exits `0`. `8443` is intentionally unused until the gateway exists, and there is no M1 `/ops/health` endpoint. If a prerequisite fails, stop; do not work around it with an unauthenticated fallback.
+
+
+## 18. M2 implemented core - 2026-12-15
+
+Implementation 24d015d and [AUTH_M2_ACCEPTANCE.md](AUTH_M2_ACCEPTANCE.md) supersede earlier not-started status for M2 only. Separate FastAPI modules cover configuration, Authlib/HTTPX OIDC, maintained joserfc signature/claim validation, strict targets, PostgreSQL transactions/sessions and explicit owner migrations. The production design remains normative; later-stage controls are not claimed implemented.
+
+State/binding/session IDs are random and hashed; login payloads, logout ID tokens and recoverable CSRF use Fernet with an ignored deployment key. RS256 issuer-origin discovery/endpoint profile is fail-closed; configurable role source is a validated access JWT or signed ID token. New providers with different algorithms/origins need explicit review/tests. No clinical role privileges are invented.
+
+OIDC max_age requires auth_time; absolute expiry cannot roll forward through old provider SSO. GET /me/bootstrap and deferred clinical routes never touch activity. Only deliberate, session/CSRF-bound POST /auth/activity updates it, capped by absolute expiry; no frontend timer is wired. Local logout commits revocation before provider communication. Periodic revalidation/back-channel logout remain M3/M5.
+
+Ops is a separate unpublished container-loopback listener on 9001. Published 8443 offers auth routes and /me only; clinical proxy/assets/full frontend auth remain deferred. Generic outside-v1 CSRF errors avoid unapproved codes (CI-35). OIDC network budget is 12 seconds (HTTP 4 seconds); DB operations have 3-second connect/statement/lock limits. Full clinical request budgets and proxy fidelity remain M3.
+
+84 real TCP/TLS/PG auth tests, 10 actual Keycloak gateway browser checks, complete 197 baseline and isolated runtime/test audits passed. Current request logs use controlled route templates, never raw URLs/queries. Cleanup is opportunistic on login, not a production retention worker. Local test DB shares synthetic M1 roles. Actual Windows/Linux 3.14.2 evidence replaces the dry-run assumption; Authlib HTTPX fallback deprecation and production/supply-chain hardening remain open.
