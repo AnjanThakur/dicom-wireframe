@@ -274,7 +274,8 @@ test('zoom and pan gestures add no seeds and transformed clicks submit original 
   await page.locator('#edit-selection').click();
   await ready(page);
   const viewport = await surface(page).boundingBox();
-  await page.mouse.click(viewport.x + 2, viewport.y + viewport.height / 2);
+  // The fitted frame has no spare image gutters. An outside-surface click must add no seed.
+  await page.mouse.click(viewport.x - 3, viewport.y + viewport.height / 2);
   await expect(page.locator('#point-count')).toHaveText('0 points');
   await setTool(page, 'zoom');
   await page.mouse.move(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2);
@@ -309,6 +310,32 @@ test('zoom and pan gestures add no seeds and transformed clicks submit original 
   await scrub(page, 17);
   await ready(page);
   expect(await pixel(page, { x_px: points[0][0], y_px: points[0][1] })).not.toEqual([106, 235, 213, 255]);
+});
+
+test('expanded letterbox ignores outside-image clicks and maps inside-image clicks to source pixels', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const m = await setup(page);
+  await m.open();
+  await page.locator('#edit-selection').click();
+  await ready(page);
+  await page.locator('#viewer-expand').click();
+  await expect(page.locator('#viewer-dialog')).toHaveAttribute('open', '');
+  const surfaceBox = await surface(page).boundingBox();
+  const imageBox = await canvas(page).evaluate(el => {
+    const box = el.getBoundingClientRect();
+    const scale = Math.min(box.width / el.width, box.height / el.height);
+    return { left: box.left + (box.width - el.width * scale) / 2,
+      right: box.left + (box.width + el.width * scale) / 2 };
+  });
+  expect(imageBox.left - surfaceBox.x).toBeGreaterThan(4);
+  expect(surfaceBox.x + surfaceBox.width - imageBox.right).toBeGreaterThan(4);
+  await page.mouse.click(surfaceBox.x + 2, surfaceBox.y + surfaceBox.height / 2);
+  await expect(page.locator('#point-count')).toHaveText('0 points');
+  const target = { x_px: 235, y_px: 160 };
+  const screen = await sourceOnScreen(page, target.x_px, target.y_px);
+  await page.mouse.click(screen.x, screen.y);
+  await expect(page.locator('#point-count')).toHaveText('1 point');
+  await expect.poll(() => pixel(page, target)).toEqual([255, 242, 167, 255]);
 });
 
 test('display controls leave source PNG and annotations intact and expanded exit retains viewer state', async ({ page }) => {

@@ -16,6 +16,7 @@
       <svg viewBox="0 0 36 36" aria-hidden="true"><rect x="1" y="1" width="34" height="34" rx="9"/><path d="M8 19h5l3-8 5 14 3-6h4"/></svg>
       <strong>Cine Physiology</strong><span id="header-identity"></span>
     </div>
+    <nav id="workflow" class="workflow" aria-label="Clinical workflow"><button type="button" id="stage-case" data-stage="case" aria-describedby="workflow-help"><b>1</b> <span class="stage-label">Case / acquisition</span><small></small></button><button type="button" id="stage-trace" data-stage="trace" aria-describedby="workflow-help"><b>2</b> <span class="stage-label">Trace</span><small></small></button><button type="button" id="stage-extraction" data-stage="extraction" aria-describedby="workflow-help"><b>3</b> <span class="stage-label">Extraction</span><small></small></button><button type="button" id="stage-physiology" data-stage="physiology" aria-describedby="workflow-help"><b>4</b> <span class="stage-label">Physiology</span><small></small></button><button type="button" id="stage-planning" data-stage="planning" aria-describedby="workflow-help"><b>5</b> <span class="stage-label">Planning</span><small></small></button><button type="button" id="stage-review" data-stage="review" aria-describedby="workflow-help"><b>6</b> <span class="stage-label">Review / export</span><small></small></button></nav>
     <div class="header-actions">
       <span class="research" id="workspace-mode" hidden>Research demo</span>
       <details class="examples" id="case-menu">
@@ -49,29 +50,15 @@
             <div id="upload-notices" class="notices" role="status"></div>
           </div>
         </section>
-        <nav id="workflow" class="workflow" aria-label="Clinical workflow"><button type="button" id="stage-case" data-stage="case" aria-describedby="workflow-help"><b>1</b> Case / acquisition<small></small></button><button type="button" id="stage-trace" data-stage="trace" aria-describedby="workflow-help"><b>2</b> Trace<small></small></button><button type="button" id="stage-extraction" data-stage="extraction" aria-describedby="workflow-help"><b>3</b> Extraction<small></small></button><button type="button" id="stage-physiology" data-stage="physiology" aria-describedby="workflow-help"><b>4</b> Physiology<small></small></button><button type="button" id="stage-planning" data-stage="planning" aria-describedby="workflow-help"><b>5</b> Planning<small></small></button><button type="button" id="stage-review" data-stage="review" aria-describedby="workflow-help"><b>6</b> Review / export<small></small></button></nav><p id="workflow-help" class="workflow-help" role="status"></p>
+        <p id="workflow-help" class="workflow-help" role="status"></p>
         <div class="cine-grid">
-<aside id="acquisition-panel" class="card acquisition-panel" aria-label="Acquisitions"><h2>Acquisitions</h2><label for="series" id="series-picker" hidden>Series<select id="series"></select></label><p class="hint" id="series-meta"></p><p id="gallery-caption" class="hint"></p><div id="acquisition-gallery"></div><div class="actions"><button id="gallery-previous" class="secondary small" type="button">Previous</button><button id="gallery-next" class="secondary small" type="button">Next</button></div>                <details id="image-details" class="user-details" hidden>
-                  <summary>Image details</summary>
-                  <p class="hint" id="acquisition-metadata"></p>
-                  <button type="button" class="secondary small" id="delete-series" hidden>Remove series</button>
-                </details>                <details id="result-details" class="user-details" hidden>
-                  <summary>More results</summary><label for="display-precision">Measurement display<select id="display-precision"><option value="compact">Compact · mm 2 / px 1</option><option value="full">Full precision</option></select></label>
 
-
-                <label class="check companion-toggle"><input id="dual-profile" type="checkbox"> Show diameter alongside</label></details></aside>
           <div class="cine-column" id="image-column">
             <section class="card" aria-labelledby="cine-title">
-              <div class="card-heading">
-                <h2 id="cine-title">Angiogram</h2>
-                <div class="actions">
-
-                  <button type="button" class="secondary small" id="edit-selection" hidden>Edit trace</button>
-                </div>
-              </div>
               <div class="card-content">
                 <div id="viewer-pane" class="viewer-pane">
                 <div id="viewer-toolbar" class="viewer-toolbar" aria-label="Angiogram tools" hidden>
+                  <h2 id="cine-title">Angiogram</h2>
                   <div class="viewer-tool-group" role="group" aria-label="Viewer interaction">
                     <button type="button" data-viewer-tool="select" class="secondary small" aria-pressed="true">Select</button>
                     <button type="button" data-viewer-tool="inspect" class="secondary small" aria-pressed="false">Inspect</button>
@@ -84,6 +71,7 @@
                     <button type="button" id="viewer-zoom-in" class="secondary small" aria-label="Zoom in">+</button>
                   </div>
                   <div class="viewer-tool-group viewer-actions">
+                    <button type="button" class="secondary small" id="edit-selection" hidden>Edit trace</button>
                     <button type="button" id="viewer-reset" class="secondary small" title="Fit image and reset brightness and contrast">Reset</button>
                     <button type="button" id="viewer-expand" class="secondary small" aria-expanded="false" aria-controls="viewer-dialog">Expand</button>
                   </div>
@@ -135,6 +123,15 @@
 
           </div>
           <div class="cine-column" id="analysis-column">
+<aside id="acquisition-panel" class="card acquisition-panel" aria-label="Acquisitions"><h2>Acquisitions</h2><label for="series" id="series-picker" hidden>Series<select id="series"></select></label><p class="hint" id="series-meta"></p><p id="gallery-caption" class="hint"></p><div id="acquisition-gallery"></div><div class="actions"><button id="gallery-previous" class="secondary small" type="button">Previous</button><button id="gallery-next" class="secondary small" type="button">Next</button></div>                <details id="image-details" class="user-details" hidden>
+                  <summary>Image details</summary>
+                  <p class="hint" id="acquisition-metadata"></p>
+                  <button type="button" class="secondary small" id="delete-series" hidden>Remove series</button>
+                </details>                <details id="result-details" class="user-details" hidden>
+                  <summary>More results</summary><label for="display-precision">Measurement display<select id="display-precision"><option value="compact">Compact · mm 2 / px 1</option><option value="full">Full precision</option></select></label>
+
+
+                <label class="check companion-toggle"><input id="dual-profile" type="checkbox"> Show diameter alongside</label></details></aside>
             <section class="card" id="trace-panel" aria-labelledby="trace-title" hidden>
               <div class="card-heading"><h2 id="trace-title">Trace vessel</h2><span class="chip" id="point-count"></span></div>
               <div class="card-content">
@@ -191,14 +188,16 @@
                     <button type="button" class="secondary small" data-view="diameter" aria-pressed="false">Diameter</button>
                     <button type="button" class="secondary small" data-view="transit" aria-pressed="false">Contrast over time</button>
                   </div>
-                <label for="transit-sample" id="transit-field" hidden>Sample<select id="transit-sample"></select></label>
-                <div id="transit-navigation" class="actions" hidden><button id="sample-previous" class="secondary small" type="button">Previous sample</button><button id="sample-next" class="secondary small" type="button">Next sample</button></div>
+                <div class="transit-controls"><label for="transit-sample" id="transit-field" hidden>Sample<select id="transit-sample"></select></label>
+                <div id="transit-navigation" class="actions" hidden><button id="sample-previous" class="secondary small" type="button">Previous sample</button><button id="sample-next" class="secondary small" type="button">Next sample</button></div></div>
+                <div class="profile-workspace">
                 <div id="chart-stage" class="chart-stage">
                   <div id="cine-chart" aria-label="Vessel profile chart" hidden></div>
                   <button type="button" class="interval-handle" data-boundary="proximal_arc_mm" hidden>P</button>
                   <button type="button" class="interval-handle" data-boundary="distal_arc_mm" hidden>D</button>
                 </div>
                 <section id="companion-panel" aria-label="Linked diameter profile" hidden><h3>Diameter · linked position</h3><div id="diameter-chart" aria-label="Companion diameter chart" hidden></div></section>
+                </div>
                 <p id="interval-overlay-label" class="hint" hidden></p>
                 <div id="transit-meta" class="transit-meta" hidden></div>
                 <p class="hint" id="plot-note" hidden></p>

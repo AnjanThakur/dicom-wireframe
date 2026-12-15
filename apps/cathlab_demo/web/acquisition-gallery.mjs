@@ -44,6 +44,7 @@ export function createAcquisitionGallery({ element, previous, next, caption, loa
     previous.disabled = page === 0;
     next.disabled = (page + 1) * 8 >= entries.length;
     previous.hidden = next.hidden = entries.length <= 8;
+    caption.hidden = entries.length <= 1;
     caption.textContent = entries.length ? `${page * 8 + 1}–${Math.min(entries.length, (page + 1) * 8)} of ${entries.length}` : 'No acquisitions';
     observer = new IntersectionObserver(records => {
       for (const record of records) if (record.isIntersecting) {

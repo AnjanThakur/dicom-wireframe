@@ -100,3 +100,27 @@ CI-08 remains a backend dependency. Unknown jobs can be monitored/cancelled as c
 ## Batch 1E acceptance boundary
 
 The application retains vanilla JavaScript, Canvas and Plotly and delegates clinical meaning to the backend. Case status is refreshed from the server on lifecycle changes. The ordering recheck verifies a fresh, current extraction before enabling a new operator submission. The full workflow ran against the unmodified mock, with separate browser replays for unsupported or conflicting scenarios. Its upload data and numerical results are synthetic.
+
+## Current layout follow-up — 2026-12-14
+
+The working tree on `dicom-2` builds on pulled commit `665216b`. The owner authorized sticky right task controls, initially collapsed workflow navigation and a larger fitted Canvas view with less dark padding. See the follow-up design section and Progress for evidence. No Phase 7 or backend/contract change is included.
+
+The subsequent space-allocation request supersedes the first follow-up's fixed columns and gray image surround. Current layout uses a desktop tool rail and aspect-aware image column, compact shared case/workflow header, acquisition tools in the right panel and larger responsive profiles. Current screenshots and layout measurements are in UI_UX_DESIGN.md. Source image pixels, clinical state and request parameters remain unchanged.
+
+The subsequent single-page desktop correction supersedes the earlier content-sized/sticky-column layout at desktop sizes. A viewport-bounded shell and measured graph dimensions keep normal clinical graph, transit metadata, playback and planning controls visible without page scrolling. Before physiology is available, the verified diameter view opens automatically. New geometry/gesture-safe presentation sizing stays separate from API/session ownership. See UI_UX_DESIGN.md and Progress for tested dimensions and limitations.
+
+The latest UI direction restores always-visible, directly accessible workflow steps in the header. It supersedes the earlier collapsed-navigation instruction. The single-page desktop layout and backend-derived capabilities remain. Practice presents five supported steps; clinical mode retains six. The reference's unsupported Deployment/Post workflows are not introduced.
+
+UI and workflow usability are the current primary development focus: frequently used task controls should be visible and recognizable, while secondary technical details use progressive disclosure. This does not relax frozen-contract correctness or authorize later development phases.
+
+## Authentication boundary — M0 design, 2026-12-15
+
+The next development track is a separate FastAPI gateway/BFF using provider-agnostic OIDC. Keycloak is only a proposed local development IdP. The gateway owns OIDC login/callback/logout, the server-side session store, CSRF/bootstrap configuration and the frozen `/api/v1/me` response. The clinical backend remains authoritative for case ownership, clinical state and calculations. Existing `operator`/`admin` role names are retained; no admin console or automatic all-case admin access is invented.
+
+Sessions are server-side, opaque and multiple per operator, with a 15-minute idle and 8-hour absolute timeout (configurable). The contract-fixed cookie is `session`; `__Host-` is unavailable without a versioned contract change. Mutations require a session-bound CSRF token and strict same-origin checks, and logout is POST-only. IdP revalidation and revocation must be proven with disable/role-change/session-revocation tests; UserInfo alone is not sufficient. The browser may navigate to the IdP origin during sign-in, while assets and clinical API remain same-origin.
+
+The gateway-to-backend identity assertion must have an audience, short expiry, request binding and replay protection (or an approved mTLS equivalent). Direct backend access is a required negative test: loopback binding is not an authentication boundary. The preserved mock has no real ownership/auth checks; a separate authorization-aware test upstream is required. Clinical API routes, including `/health` and `/reason-codes`, have no unauthenticated exemptions; operational probes live outside `/api/v1`.
+
+Failures in identity or the session store fail closed with 503, not 401, to avoid redirect loops. The gateway budget is 12 seconds against the browser's 15-second timeout; there is no automatic replay of timed-out mutations, and reports/uploads use separate streamed budgets. Proxy behavior must preserve compressed streams, PNG/report bytes, multipart boundaries and response headers without re-serialization. Access logs must not contain query strings with codes, state, nonce, tokens or cookies.
+
+M0 records these as development decisions, not production policy. No auth runtime, dependency, container or image was added. M1 is blocked on Docker/Compose/PostgreSQL availability, IdP availability, TLS/operational ownership and backend trust agreement. See [AUTH_ARCHITECTURE.md](AUTH_ARCHITECTURE.md), [AUTH_THREAT_MODEL.md](AUTH_THREAT_MODEL.md) and the M0 section of [PROGRESS.md](PROGRESS.md).

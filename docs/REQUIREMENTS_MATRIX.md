@@ -482,3 +482,44 @@ The original 70 criteria and 17 scenario dispositions remain unchanged. Phase 6 
 | Usability/accessibility | 1280×720, 1366×768, 1920×1080 and constrained 760×900 cases; keyboard/escape, core contrast/targets, no horizontal overflow and trace/graph workflows. Human clinical usability remains unverified. |
 
 The acceptance report distinguishes actual runs from source review and external limitations. CI-08/18 and UC06-01 remain open; no visual redesign resolves them.
+
+## Image-focused layout follow-up — 2026-12-14
+
+UC02/03, X01/X05/X07 and Phase 6 usability evidence are supplemented by the updated workstation browser cases. The disclosure starts collapsed, preserves five practice/six clinical steps, and keeps current-stage identity visible. New browser cases exercise sticky desktop task controls, keyboard reachability, mobile normal flow, fitted image dimensions and practice disclosure operation. Existing coordinate, gesture, graph, debounce and precision assertions remain. Execution results are recorded in Progress; no original criterion or scenario disposition is changed.
+
+The completed space-allocation iteration adds stage/surface boundary equality checks at all four viewport sizes and verifies that no empty pre-analysis practice results card is shown. Existing thumbnail tests now reveal the off-screen second acquisition using native focus before waiting for its lazy preview; stale-context and 401/403 assertions are retained. The off-image gesture probe targets the actual outside-surface gap now that internal gutters are removed. Expanded-view pixel and interval registration assertions remain unchanged. Acquisition quality copy stays visible beside its selector.
+
+### Single-page desktop acceptance
+
+UC02/04/05/06/07 and X01–07 receive additional UI evidence from `viewport-fit.spec.cjs`: four desktop sizes exercise initial available-graph selection, Diameter/Physiology/TIC, sample stepping, playback, frame 35/reference recovery and planning without document or normal task-panel scrolling. A fifth case covers practice simulation at 1280×720. Existing workstation resizing assertions retain exact interval-handle alignment. Hover and interval gestures must remain stable while layout measurements update. These checks add presentation evidence; original criterion/scenario dispositions and external backend limitations do not change.
+
+### Visible primary navigation
+
+Updated workstation cases verify six visible clinical steps, five visible practice steps, direct graph/planning navigation, native keyboard activation and unchanged mutation counts. Combined workstation/viewport execution also retains no-scroll checks at all four desktop sizes and interval-handle alignment after resize. Current/completed/unavailable rendering uses existing capabilities. The original 70 criteria and 17 scenario dispositions are unchanged.
+
+## Authentication and authorization requirements (M0 design)
+
+These rows are **design requirements only**; none is implemented or accepted. They supplement the clinical criteria without changing the original 70 criteria or 17 scenarios. Evidence must come from executed M1–M7 tests, not from this document. The preserved mock has no auth/ownership checks and cannot satisfy these rows.
+
+| ID | Requirement | Design decision / expected evidence | Status |
+|---|---|---|---|
+| AUTH-01 | Sign-in uses OIDC Authorization Code with PKCE, state, nonce, exact redirect URI and issuer/audience validation. | AUTH-D02/D16; wrong/reused state, nonce, issuer, audience and code tests. | Design only; pending M2 |
+| AUTH-02 | The session cookie is opaque, server-side, `Secure; HttpOnly; Path=/; SameSite=Lax`, no `Domain`; the raw ID is not stored. | AUTH-D17; cookie/storage/rotation tests. | Design only; pending M2 |
+| AUTH-03 | Idle and absolute timeouts are server-enforced at 15 minutes / 8 hours and configurable. | AUTH-D06; expiry tests with a controlled clock. | Design only; pending M2 |
+| AUTH-04 | Multiple sessions are independently revocable; logout revokes server state and is POST-only. | AUTH-D07/D13; old-cookie replay, second tab and IdP-unavailable logout tests. | Design only; pending M2/M6 |
+| AUTH-05 | Mutations require a session-bound CSRF token and exact same-origin/`Sec-Fetch-Site` checks. | AUTH-D12; cross-site, missing/wrong Origin/token, cross-session token and GET logout tests. | Design only; pending M2/M6 |
+| AUTH-06 | `/api/v1/me` is gateway-owned and exactly `{user_id, display_name, roles}` with only `operator`/`admin`. | AUTH-D04/D05; schema/unknown-role/no-role tests. | Design only; pending M2 |
+| AUTH-07 | Case ownership is enforced by the clinical backend from the asserted subject; `admin` gains no invented cross-case access. | AUTH-D05/D18; cross-operator 403 and admin negative tests. | Design only; pending M5 |
+| AUTH-08 | Gateway-to-backend identity has audience, short expiry, method/URL/body binding and replay protection (or approved mTLS equivalent). | AUTH-D18; forged/replayed/stale/wrong-audience/body-mismatch tests. | Design only; pending M3/M5 |
+| AUTH-09 | Direct backend access without the gateway/assertion fails; loopback is not an auth boundary. | Host, container and loopback negative tests; network policy review. | Design only; pending M5 |
+| AUTH-10 | IdP disable, role removal, session revocation and back-channel logout are detected within the configured interval/next request; UserInfo alone is insufficient. | AUTH-D19; controlled IdP tests for each case; IdP outage fails closed. | Design only; pending M3/M5 |
+| AUTH-11 | Session-store/identity failure returns 503 fail-closed and does not become 401/redirect or anonymous access. | AUTH-D14; DB/IdP outage tests; no stale protected views. | Design only; pending M2/M6 |
+| AUTH-12 | No `/api/v1` route is exempt from auth, including `/health` and `/reason-codes`; ops probes are outside the clinical API. | AUTH-D11; unauthenticated route matrix and `/ops/health` network restriction. | Design only; pending M3 |
+| AUTH-13 | Authenticated-mode bootstrap comes from the gateway with an allowlisted IdP URL and no tokens; fixture mode remains `sign_in_url: null`. | AUTH-D10; response/URL validation and fixture-mode tests. | Design only; pending M2/M4 |
+| AUTH-14 | API 401/403 are JSON; API redirects are disabled; HTML navigation may go to the IdP while assets/API stay same-origin. | AUTH-D15/D16; `redirect:'error'` proxy tests, CSP/asset checks, case-URL preservation. | Design only; pending M3/M4 |
+| AUTH-15 | Gateway timeout is 12 seconds against the 15-second browser budget; uploads/reports use separate streamed budgets; mutations are never auto-replayed. | AUTH-D20; delayed-upstream, single-POST, report/upload budget and reconciliation tests. | Design only; pending M3/M6 |
+| AUTH-16 | Proxy passes compressed/streamed responses, PNG/report bytes, multipart boundaries and content headers without re-serialization. | Raw-stream tests with gzip/br, Content-Length/Disposition, multipart and report byte comparison. | Design only; pending M3/M6 |
+| AUTH-17 | Access/auth logs exclude query strings containing codes/state/nonce/tokens/cookies and exclude bodies/secrets. | Path-only logging, redaction and captured-log assertions. | Design only; pending M6 |
+| AUTH-18 | No public registration; MFA is IdP-enforced; dependency compatibility is proven by install/audit/full regression, not a pip dry-run. | IdP configuration review, `acr`/`amr` policy test, isolated install + `pip check` + CVE/audit + suite. | Design only; pending M1/M6 |
+
+The current M0 regression baseline is 140 browser, 44 Node and 13 Python checks (197 total) after the narrowly scoped coverage corrections. That baseline is evidence for existing clinical behavior only, not for any AUTH row. M1 remains blocked as recorded in `AUTH_ARCHITECTURE.md` §16.

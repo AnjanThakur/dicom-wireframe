@@ -354,3 +354,116 @@ The synthetic practice planner suggests a pixel width from the two median widths
 On the bundled practice image, a 13.2 px target previously produced a flat 13.2 px result at 30 of 36 samples in one representative span. The synthetic preview now scales the target along the nearby taper, blends widening into the measured width at each endpoint, and limits the chart overlay to the simulated spans. For the same trace and span, two samples round to 13.2 px and both endpoints equal the measured width. The demo keeps missing samples and leaves the full sampled result available in the JSON report.
 
 The synthetic angiogram comparison now draws the measured walls and overlays the chart's simulated width increase along their original cross-sections. The image and chart are linked, and the image overlay can be toggled while retaining the chart comparison. Geometry tests cover centered expansion, clipping to selected spans, overlapping spans and missing cross-sections. Browser tests verify placement on the synthetic vessel, registration through zoom, visibility toggling, and linked measured and simulated widths. This change passed 23 targeted browser tests, 44 JavaScript tests, and 13 Python tests. The package validation and HTTP smoke checks passed. This work is scoped to synthetic practice, with the clinical comparison dependency still recorded under CI-28.
+
+## Image-focused layout follow-up — 2026-12-14
+
+Authorized by the owner's follow-up UI request after pulling `665216b` on `dicom-2`. Added initially collapsed native workflow disclosure with current-stage identity; all five practice and six clinical steps are preserved. The right task column is sticky and independently scrollable on desktop, with normal flow on smaller screens. A larger surface uses the decoded frame aspect ratio and a neutral outer surround, preserving contain fitting, source coordinates, expanded viewing and clinical playback access.
+
+Files: `web/cine.html`, `web/cine.js`, `web/workstation.css`, `tests/browser/workstation.spec.cjs`, the two existing viewer/extraction browser test files, the planning/design documents and two synthetic screenshots. No framework, calculation or backend changes. Initial viewport verification caught playback controls below the fold; clinical surface sizing was corrected without weakening those assertions. The first new sticky probe could not reach the sticky threshold on a short page; it now expands the existing landmark key before scrolling, representing a real longer workspace.
+
+Browser evidence: the complete 134-case run passed 131 in 4.8 minutes and identified three tests assuming that the default view must be letterboxed. The tests were adapted to the requested fitted surface: the off-image click now targets the neutral spare area outside the image, and the DPR 1/2 landmark tests also verify fitted aspect before exercising the unchanged pixel/letterbox assertions in expanded viewing. All three passed in a focused 10.1-second rerun. Application source was unchanged between those runs. Thus all 134 distinct browser cases have passing evidence, including the two new layout cases; with 44 Node and 13 Python tests, 191 distinct tests passed across the recorded runs. This is not a claim of a single clean 134-case run after test adaptation.
+
+Commands: `npm run test:browser -- --workers=2`; focused rerun `npm run test:browser -- cine-viewer.spec.cjs extraction-results.spec.cjs --grep "canonical landmark|zoom and pan gestures" --workers=2`; `node --test apps/cathlab_demo/tests/*.test.mjs`; `.venv/Scripts/python.exe -m unittest discover -s apps/cathlab_demo/tests -p 'test_cine_*.py'`. Validator functions were called without `main()` to preserve the supplied package.
+
+Visually reviewed synthetic [practice tracing](screenshots/ui-layout-followup/practice-trace.png) and [clinical planning](screenshots/ui-layout-followup/clinical-planning.png). Native disclosure/keyboard, four viewport sizes, desktop sticky scrolling, control reachability, mobile flow, original-coordinate/DPR registration, playback, clinical and practice planning all have browser evidence. No horizontal document overflow was observed in the four viewport cases.
+
+Static validation and official HTTP smoke returned no errors. Node: 44 passed. Python: 13 passed (existing dependency deprecation warnings). Package diff is empty and the original ZIP/PDF hashes match the Phase 6 baseline. Full human/clinical usability validation remains unverified. Phase 7 was not started. No commit or push is included in this UI request.
+
+## Space allocation completion — 2026-12-14
+
+Authorized by the owner's request to complete the UI space allocation after the initial follow-up. Replaced the fixed split/neutral side strips with a frame-sized image column and desktop tool rail; combined case/workflow header space; moved acquisition controls into a compact task card; removed the empty practice results placeholder; enlarged and responsively paired graphs. At 1366×768 the practice frame is 618×618 px and the clinical frame 578×578 px. Source image backgrounds remain intact. No filler graphs, source cropping, clinical calculations or backend changes were added.
+
+The completed-workstation tests preserve all existing safety assertions and add image-stage/surface bound equality at four sizes. Compact lazy-gallery tests focus the second thumbnail before waiting for its preview. A full browser run caught expanded-dialog sizing inherited from the desktop rail; the image row was restored to stretch inside the dialog. The exact pixel and interval assertions were retained for replay.
+
+Full browser run: 129 passed in 4.8 minutes; five expanded-view cases exposed the dialog sizing regression. After restoring its image-row height and retaining the tool rail at 801–999 px to avoid excessive wrapping on short landscape screens, all five passed in a 15.7-second focused rerun. All 134 distinct browser cases therefore have passing evidence. Together with 44 Node and 13 Python tests this gives 191 distinct passing tests across the recorded runs, rather than a claim of one clean final full-suite run. The earlier focused replay had four passes and one short-landscape selection timeout; that timeout was corrected in responsive source CSS, without relaxing its seed or pixel assertions.
+
+Focused command: `npm run test:browser -- cine-viewer.spec.cjs extraction-results.spec.cjs interval-planning.spec.cjs --grep "canonical landmark|display controls|reference interval paint" --workers=2`. The full command remains `npm run test:browser -- --workers=2`. The companion chart's CSS and actual Plotly layout now both use 260 px; its shared-state browser case passed in the complete run after that correction.
+
+Node: 44 passed. Python: 13 passed with existing dependency deprecation warnings. Static validation and official HTTP smoke passed without writing into the package. Frozen-package diff and original-resource hashes are checked separately. Source changes are limited to presentation HTML/CSS/orchestration, companion chart layout, related browser tests and documentation. No framework/dependency change, commit, push or Phase 7 work. See UI_UX_DESIGN.md for five reviewed synthetic workflow screenshots and current layout rationale.
+
+Final visual review found an additional 126 px empty viewer row. Content-sized normal-flow tracks removed it, while expanded viewing retains its flexible image row. The subsequent 18-case replay passed 15 and found three new gap probes treating the deliberate 5 px grid spacing as excess space. The probe now measures only space beyond the configured row gap; source behavior and all existing safety assertions were retained. All four viewport cases then passed in 25.4 seconds. The final 18 distinct workstation/expanded-view cases therefore have passing evidence across these focused runs; repeated cases add no test count. Current screenshots were refreshed after the row correction.
+
+## Single-page desktop correction — 2026-12-14
+
+The owner supplied three screenshots showing an empty pre-analysis physiology panel and transit details below the window. These exposed limits of the previous content-height layout. The correction bounds the desktop shell to the viewport, derives image/Plotly dimensions from available space, uses compact acquisition/sample rows and puts planning beside the graph. Verified Diameter opens before physiology exists; unavailable physiology is disabled without submitting a job. The original source frame and all numerical/request/report data are unchanged.
+
+Added `web/viewport-layout.mjs` and its asset allowlist entry in `cine.py`; modified presentation HTML/CSS, orchestration, acquisition-gallery paging display and companion chart resizing. Added `tests/browser/viewport-fit.spec.cjs` (five cases) and replaced the former desktop-scroll expectation in workstation tests with fixed-view visibility assertions. Existing safety/pixel/debounce assertions are retained.
+
+Initial sizing probes found grid stretch, compact sample-row, reference-footer and linked-readout feedback issues; these were corrected in source. Focused viewport/workstation run: 17 passed before the additional practice case and playback-click checks. The broad regression run then exposed hover and drag reflow; layout measurement now waits during those interactions and resumes afterward. Complete browser run: 132 passed and seven failures in 6.7 minutes. The failures covered hover/drag reflow, a newly available diameter view after malformed physiology rejection, and seven pixels of practice-planning overflow. Source corrections stabilized active gestures and compacted the practice plan. The malformed-baseline regression now checks that only the valid Diameter trace remains and report controls stay unavailable, rather than requiring all extraction output to disappear. This preserves rejection of invalid physiology while allowing independently verified extraction data.
+
+The 15-case correction replay passed cleanly in 53.8 seconds, including all seven affected cases, linked inspection, exact release debounce, no-scroll clinical views and practice planning. Thus all 139 distinct browser cases have passing evidence across runs; with 44 Node and 13 Python tests this is 196 distinct passing checks. This is not a claim of a single clean final full-suite run. A final five-case viewport replay additionally checks that the wrapped transit-axis title stays inside the graph at the smallest size: all five passed in 35.9 seconds.
+
+The axis text is unchanged semantically; the words wrap below a 200 px graph height using 11 px chart text. No supplied timing, intensity, geometry, physiology array, input parameter or export byte is rounded or altered.
+
+Node: 44 passed. Python: 13 passed with existing dependency deprecation notices. Static validation and official HTTP smoke passed; all 25 served JS/CSS assets returned 200, including the new module, and the served contract matched frozen bytes. Validation functions were called without writing a package report. Original handoff resources, fixtures and improved mock remain unchanged. Current source is local on `dicom-2`; no commit/push or Phase 7 work is included.
+
+Matching synthetic review captures: [available extraction before physiology](screenshots/ui-single-page/available-extraction.png), [diameter](screenshots/ui-single-page/diameter.png), [transit](screenshots/ui-single-page/transit.png), [transit at 1280×720](screenshots/ui-single-page/transit-1280.png), [planning](screenshots/ui-single-page/planning.png). Captures use the viewport dimensions, not full-page cropping. Manual review: open the demo case, keep frame 35, switch all graph tabs, step a sample, return to reference and open planning; the normal desktop controls and supplied sample fields should remain visible without document/panel scrolling.
+
+## Visible workflow navigation — 2026-12-14
+
+The owner supplied a reference with visible task stages and rejected the dropdown interaction. The latest direction supersedes the previous collapsed menu. Workflow is now directly visible in the header, with six clinical tasks and five practice tasks. Current, completed and unavailable states have text/shape/semantic cues; original capability and submission rules remain. Practice output is explicitly labeled Measured width. No unsupported Deployment/Post stages were added.
+
+Modified `web/cine.html`, `web/cine.js`, `web/workstation.css` and workstation browser cases. Updated the six context/design/planning/evidence documents and captured three synthetic review images. Removed the collapsed menu and its styling; desktop header height is retained.
+
+`npm run test:browser -- workstation.spec.cjs viewport-fit.spec.cjs --workers=2`: 18 passed in 1.1 minutes. Covers direct/keyboard navigation, five/six visible steps, compact measurements, thumbnail ownership/access recovery, contrast/focus, linked graphs, no duplicate submissions and single-page clinical/practice workflows. A subsequent rendered-page probe verified the final label spans, all clinical steps within the viewport, direct planning with no extra POST and Measured width in practice. Visually inspected clinical desktop and 1280×720 planning captures. No full regression rerun is claimed for this navigation-only refinement.
+
+The application was restarted on localhost:8766 for review. Frozen API, original handoff, fixtures, improved mock and clinical calculations remain unchanged. No Phase 7, commit or push is included.
+
+Navigation follow-up validation also passed 13 Node tests (workstation helpers and geometric regressions), 13 Python regressions, package static validation and HTTP 200 for the running app. Existing module-type and dependency deprecation notices remain. `git diff --check` passed and the bundled-package diff is empty.
+
+## M0 authentication checkpoint — 2026-12-15
+
+M0 was limited to checkpointing the existing UI work, reviewing the four adapted browser tests, restoring reduced coverage in narrowly scoped corrections, verifying the baseline independently, and documenting the authentication architecture/decisions. **M1 was not started.** No auth dependency, container, image or system package was installed, no image was pulled, and nothing was pushed. The auth decisions are development direction, not institutional production policy.
+
+### Baseline and coverage review
+
+The pre-change clean baseline was 139 browser, 44 Node and 13 Python checks (196 total). The four adapted browser tests were reviewed against their original intent:
+
+| Adapted test | Original coverage | Review and correction |
+|---|---|---|
+| `cine-viewer` off-image click | Click inside the surface but outside the rendered image (the old letterbox gutter) added no seed. | The fitted surface no longer has an internal gutter, so the adapted click moved outside the surface, which was weaker. Added a focused expanded-view letterbox test: a click at `surface.x + 2` adds no seed, while a click projected from source `(235,160)` adds one seed and renders at that source pixel. The fitted-surface assertions remain. |
+| `extraction-results` letterbox/DPR | DPR 1/2 landmark registration exercised contain offsets and letterboxing in the default view. | The test now verifies default fitted aspect plus display registration, then opens the expanded view and asserts actual letterboxing (`letterboxed === true`) while retaining DPR 1/2 pixel registration. The screenshot mask helper is shared, so fitted and expanded registration use the same math. |
+| `phase-one-acceptance` malformed physiology | A malformed baseline curve hid the whole chart. | The new behavior intentionally keeps the independently verified Diameter extraction and withholds invalid physiology. The test was strengthened to require exactly one trace named `Diameter` with the supplied `diameter_mm`, disable the Results tab, and hide result/transit tools. This is a behavior correction, not a relaxed assertion: no malformed physiology value is rendered. |
+| `workstation` focus-before-preview | Lazy acquisition preview began from hover/visibility. | The test now focuses the second off-screen acquisition to trigger its native accessible preview. The bounded concurrency (`peak <= 2`), stale-context and 401/403 assertions are unchanged. This is a necessary interaction change, not weakened coverage. |
+
+### Regression corrections and results
+
+The focused four-spec run (cine viewer, extraction results, phase-one acceptance, workstation) passed **56 tests in 3.1 minutes** with exit code 0. It included the new expanded-letterbox test, both DPR registration cases and the strengthened malformed-physiology case. A separate `result-integrity` replay passed **9 tests in 57.2 seconds** after its synthetic report-error fixtures were aligned from the non-contract `AUTH.FORBIDDEN`/`SYSTEM.UNAVAILABLE` strings to the documented `AUTHZ.NOT_OWNER`/`SYSTEM.WORKSTATION_UNAVAILABLE` codes; product behavior and assertions were unchanged.
+
+The complete browser suite passed **140 tests in 9.5 minutes on the final tree** with the default single worker and exit code 0 (an earlier clean run before the test-fixture code alignment took 10.1 minutes). Node passed **44 tests** with exit code 0. Python passed **13 tests** with exit code 0, verified independently with `Start-Process ... -PassThru` (`$p.ExitCode`) rather than inferred from stderr. The combined M0 baseline is **197 checks** (140 + 44 + 13). Python emitted existing Starlette/`asyncio.iscoroutinefunction` deprecation warnings on stderr; the suite itself reported `OK`.
+
+A parallel two-worker browser attempt was not clean: 134 passed and six workers/processes failed with resource exhaustion (`Zone Allocation failed - process out of memory`, `ERR_INSUFFICIENT_RESOURCES`, worker exit codes `134`/`3221226505`), not assertion failures. Re-running the full suite with the config default single worker produced the clean 140-pass result above. The parallel attempt is recorded as an environment limitation, not hidden or reported as an app failure.
+
+Commands:
+
+```powershell
+npx playwright test apps/cathlab_demo/tests/browser/cine-viewer.spec.cjs apps/cathlab_demo/tests/browser/extraction-results.spec.cjs apps/cathlab_demo/tests/browser/phase-one-acceptance.spec.cjs apps/cathlab_demo/tests/browser/workstation.spec.cjs --workers=2
+npx playwright test
+$files = Get-ChildItem apps/cathlab_demo/tests -Filter *.test.mjs | ForEach-Object { $_.FullName }
+node --test @files
+.venv\Scripts\python.exe -m unittest discover -s apps/cathlab_demo/tests -p 'test_cine_*.py'
+```
+
+### Frozen-resource integrity
+
+- `docs/ui_intern_package.zip` SHA-256: `68C2C43DDA1644FDE55E4AA8FB9EF6D47B15AEF4025EA44EBB3FBAFEECF43387`.
+- `docs/wireframe.pdf` SHA-256: `ED6A87D0A4353FEBA6ED5FD3E1602CB28ADB76AFCBF312A057CCA4932C2B4981`.
+- `git diff -- apps/cathlab_demo/cine_package` was empty; the frozen package and improved mock were not modified.
+- `validate_static()` returned zero errors and exit code 0; validation was invoked without `main()` so no report was written into the supplied package.
+- `git diff --check` passed. No tracked `.env`/credential files or secrets were found in the intended diff; `tmp/` and `test-results/` remain ignored.
+
+### Authentication decisions recorded
+
+The M0 design record is [AUTH_ARCHITECTURE.md](AUTH_ARCHITECTURE.md), with threats and required proofs in [AUTH_THREAT_MODEL.md](AUTH_THREAT_MODEL.md). The approved development direction includes a separate FastAPI gateway/BFF; provider-agnostic OIDC with Keycloak only proposed; PostgreSQL isolated databases/least-privilege roles; gateway-owned `/api/v1/me` with the frozen schema; existing `operator`/`admin` roles with no invented admin privileges; 15-minute idle and 8-hour absolute sessions; multiple revocable sessions; IdP-enforced MFA; no public registration; gateway-owned authenticated bootstrap; no unauthenticated clinical API exemptions; session-bound CSRF plus strict origin; POST-only logout; and fail-closed 503 behavior.
+
+The design corrects the earlier open points: `AUTH.FORBIDDEN` is not used because it is absent from the frozen registry/UI contract; a 20-second gateway timeout is rejected against the 15-second browser budget; identity assertions have audience, short expiry, request binding and replay protection; IdP disable/role-change/revocation must be proven rather than assumed from UserInfo; direct backend access is a required negative test; the browser may navigate to the IdP origin while assets/API stay same-origin; proxy compression/streaming/report bytes are preserved; access logs omit query strings containing codes/state/nonce; and the pip dry-run is not treated as compatibility proof.
+
+### Outstanding production decisions and M1 readiness
+
+Unresolved: production IdP/tenant and MFA policy; TLS/hostnames/reverse proxy; backend trust mechanism and key/replay-cache ownership; real-backend identity propagation; session-store HA/backups/encryption; audit retention/access; operational on-call ownership; backend timeout/job/report-size guarantees; dependency compatibility; and Docker/Compose/PostgreSQL availability. Docker Desktop, Compose and `psql` are absent on this workstation; Java 25 is present but is not a substitute. Keycloak is only a proposed development IdP. Exact prerequisite checks are in `AUTH_ARCHITECTURE.md` §17.
+
+M1–M7 are recorded in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). M1 is **not started** and remains blocked on owner approval, Docker/Compose/PostgreSQL, an available IdP, TLS/operational ownership and backend trust agreement. M0 is design-ready, not environment-ready and not production-approved.
+
+### Checkpoint
+
+The intended UI, test, documentation and auth-design changes are committed locally as the M0 checkpoint. The commit identifier is recorded in the immediately following local evidence commit. No remote push, M1 implementation or clinical-deployment claim is included.

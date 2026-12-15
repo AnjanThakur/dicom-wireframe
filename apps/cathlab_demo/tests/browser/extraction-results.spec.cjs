@@ -49,6 +49,28 @@ function landmarkPixels(page) {
   }, points);
 }
 
+async function displayedLandmark(page, point) {
+  const shot = await page.locator('#viewer').screenshot();
+  const size = await page.locator('#viewer').evaluate(canvas => ({ width: canvas.width, height: canvas.height }));
+  return page.evaluate(async ({ png, point, width, height }) => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + png;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width; canvas.height = image.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    const scale = Math.min(image.width / width, image.height / height);
+    const x = Math.round((image.width - width * scale) / 2 + point.x_px * scale);
+    const y = Math.round((image.height - height * scale) / 2 + point.y_px * scale);
+    const pixels = ctx.getImageData(x - 2, y - 2, 5, 5).data;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] > 235 && pixels[i + 1] > 186 && pixels[i + 1] < 235 && pixels[i + 2] < 170) return true;
+    }
+    return false;
+  }, { png: shot.toString('base64'), point, ...size });
+}
+
 for (const dpr of [1, 2]) test(`UC04 canonical landmark and centerline pixel registration at DPR ${dpr}`, async ({ browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, deviceScaleFactor: dpr, viewport: { width: 1440, height: 820 } });
   try {
@@ -59,6 +81,14 @@ for (const dpr of [1, 2]) test(`UC04 canonical landmark and centerline pixel reg
     await expect(key).toBeVisible();
     const points = geometry.landmarks.map(item => geometry.centerline_px[item.centerline_index]).filter(Boolean);
     expect(points.length).toBeGreaterThan(3);
+    // Default fitting removes the old side bands; expanded view still exercises letterboxing.
+    const fittedAspect = await page.locator('#viewer').evaluate(canvas => {
+      const rect = canvas.getBoundingClientRect();
+      return Math.abs(rect.width / rect.height - canvas.width / canvas.height);
+    });
+    expect(fittedAspect).toBeLessThan(.01);
+    expect(await displayedLandmark(page, points[0])).toBe(true);
+    await page.locator('#viewer-expand').click();
     for (const viewport of [{ width: 1440, height: 820 }, { width: 892, height: 460 }]) {
       await page.setViewportSize(viewport);
       await expect(key).toBeVisible();
@@ -87,26 +117,9 @@ for (const dpr of [1, 2]) test(`UC04 canonical landmark and centerline pixel reg
       expect(registration.fit).toBe('contain');
       expect(registration.letterboxed).toBe(true);
       // Measure the displayed landmark in screenshot pixels, including contain offsets and DPR.
-      const img = await page.locator('#viewer').screenshot();
-      const mask = await page.evaluate(async ({ png, point, width, height }) => {
-        const image = new Image();
-        image.src = 'data:image/png;base64,' + png;
-        await image.decode();
-        const canvas = document.createElement('canvas');
-        canvas.width = image.width; canvas.height = image.height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(image, 0, 0);
-        const scale = Math.min(image.width / width, image.height / height);
-        const x = Math.round((image.width - width * scale) / 2 + point.x_px * scale);
-        const y = Math.round((image.height - height * scale) / 2 + point.y_px * scale);
-        const pixels = ctx.getImageData(x - 2, y - 2, 5, 5).data;
-        for (let i = 0; i < pixels.length; i += 4) {
-          if (pixels[i] > 235 && pixels[i + 1] > 186 && pixels[i + 1] < 235 && pixels[i + 2] < 170) return true;
-        }
-        return false;
-      }, { png: img.toString('base64'), point: points[0], width: 512, height: 512 });
-      expect(mask).toBe(true);
+      expect(await displayedLandmark(page, points[0])).toBe(true);
     }
+    await page.locator('#viewer-expand').click();
     if (dpr === 1) {
       await page.setViewportSize({ width: 1440, height: 900 });
       await key.locator('summary').click();

@@ -89,3 +89,47 @@ Phase 3 was provisionally accepted and checkpointed as `9b1b683`. Phase 4 adds t
 Phase 4 was provisionally accepted after a clean 156-test rerun and checkpointed as `8856931`. Phase 5 added graph boundary controls, separate evaluation identity and the reference-frame region overlay. Phase 6 was subsequently approved as described below.
 
 Phase 5 was provisionally accepted and checkpointed as `eb378de`. Phase 6 retains the existing API and interaction architecture and adds small presentation seams: bounded acquisition previews, a shared-state companion diameter plot, formatting helpers and scoped workstation CSS. Current case/acquisition identity, six presentation stages, adjacent annotation controls, exposed graph navigation, TIC stepping and compact planning prioritize correctness and operational efficiency. Owner approved mm 2 / pixel 1 display precision with a full-precision option. Frozen resources, medical calculations and acquisition lineage semantics are unchanged. See the design/acceptance documents for actual checks and limitations. Do not start Phase 7 until directed.
+
+## Authorized layout follow-up — 2026-12-14
+
+After pulling `665216b` on `dicom-2`, the owner requested a focused UI iteration: sticky desktop task controls, workflow navigation initially collapsed, greater Canvas emphasis and reduced dark side padding. This uses the existing HTML, scoped CSS and decoded image dimensions; it is not Phase 7 architecture work. Retain all workflow stages, supplied data, source transforms and safety messages. Verify desktop/mobile scrolling, keyboard disclosure and control access, canvas coordinates and both practice/clinical workflows. Record actual results in Progress.
+
+### Space allocation completion
+
+The owner's follow-up explicitly required completing the allocation of usable space. Replace fixed image/panel fractions with aspect-aware image sizing, a desktop tool rail, compact shared case/workflow header, acquisition controls in the task panel and larger responsive graphs. Remove the empty practice results placeholder; preserve source frames and all clinical messages/capabilities. This is still the authorized UI iteration, not Phase 7. Progress records actual validation and any corrected regressions.
+
+### Single-page desktop correction
+
+The owner explicitly rejected remaining empty space and vertical scrolling in three screenshots. Replace desktop content-height allocation with viewport-bound tracks and measured Plotly dimensions; compact acquisition/sample controls; place planning beside results; select an available extraction graph before physiology. Preserve all source pixels, values, clinical notices and ownership. Test normal desktop paths for actual document/panel overflow and final-control visibility, and retain mobile/short-window flow. This remains UI work and does not start Phase 7.
+
+### Visible workflow navigation
+
+The owner prioritized task visibility and practical UI interaction over a collapsed menu. Replace the disclosure with an always-visible header stepper, retain capability gating/current/completed states, and preserve desktop height. Keep secondary technical details disclosed. Validate direct and keyboard navigation, no duplicate job submissions, clinical/practice step visibility and the existing single-page graph/planning workflows. This is presentation refinement within the current UI scope.
+
+## Authentication and authorization milestones (M0–M7)
+
+These milestones are separate from the earlier frontend Phases 7–10. Phase 7 (architecture/performance) remains pending and must not be conflated with auth work. M0 is documentation/checkpoint only; **M1 has not started** and requires explicit owner approval plus the prerequisites in [AUTH_ARCHITECTURE.md](AUTH_ARCHITECTURE.md) §16–17.
+
+The corrected sequence below replaces the earlier proposal in these respects: it uses the contract-documented `AUTH.SESSION_EXPIRED`/`AUTHZ.NOT_OWNER` codes rather than `AUTH.FORBIDDEN`; it rejects a 20 s gateway timeout against the 15 s browser timeout; it requires an authorization-aware test upstream separate from the preserved mock; it treats loopback as non-authentication; it includes compressed/streaming/report byte fidelity, sanitized query logs and direct-access tests; and it does not claim dependency compatibility from a pip dry-run.
+
+| Milestone | Scope | Exit evidence | Status |
+|---|---|---|---|
+| M0: design and checkpoint | Record approved development decisions, threat model, identity/session/timeout boundaries, corrected plan and M0 regression evidence. Preserve frozen resources. | This plan, `AUTH_ARCHITECTURE.md`, `AUTH_THREAT_MODEL.md`, matrix/issues/progress updates, local checkpoint commit, 197-test baseline. | Complete pending final commit; no runtime auth. |
+| M1: local auth foundation | Bring up the approved local stack: Docker/Compose (or approved native equivalent), PostgreSQL session DB, proposed Keycloak development IdP, gateway skeleton and ops-only health. No clinical proxy behavior yet. Prove login/logout/session persistence in a browser. | Compose config valid; Keycloak/Postgres healthy; session table/roles created with least privilege; login/callback/logout browser trace; no secrets in source; prerequisite checks green. | Blocked: Docker/Compose/psql absent; IdP availability, TLS/ops ownership and backend trust need approval. |
+| M2: OIDC and session core | PKCE/state/nonce, exact redirect URI, ID-token validation, server-side sessions, cookie/CSRF, idle/absolute expiry, multiple-session revocation, fail-closed session-store behavior, `/bootstrap` and gateway-owned `/me`. | Unit + integration tests for token/cookie/CSRF/expiry/revocation; 503 on session-store outage; `/me` exact schema; no auth route inside `/api/v1`. | Not started. |
+| M3: authenticated proxy and identity assertion | Proxy `/api/v1/*` only with a valid session; no exemptions; signed/mTLS assertion to backend with audience, short expiry, request binding and replay protection; streamed/compressed/report/multipart byte fidelity; 12 s upstream budget; 401/403/503 behavior. | Proxy fidelity tests; direct backend rejection; assertion replay/expiry tests; timeout before browser abort; one POST and outcome reconciliation; `/health`/`/reason-codes` unauthenticated requests rejected. | Not started; depends on backend trust agreement. |
+| M4: frontend auth UX | Gateway bootstrap in authenticated mode; use `/me`; login redirect preserves case URL; authenticated health polling handles 401; 401/403/503 recovery; no protected view after logout/expiry; CSRF header on mutations; keep API `redirect:'error'` and 15 s client budget. | Playwright with a test IdP: sign-in return, case URL preservation, expiry/logout, 503 no redirect loop, no stale views, no auto-replay. | Not started. |
+| M5: authorization-aware upstream and direct-access proof | Separate test service enforcing assertion + case ownership; backend role/ownership tests; loopback/direct-access negative tests; revalidation/back-channel revocation proofs. Preserve the existing mock as a contract fixture, not auth evidence. | Disabled/role-removed/revoked operator detected; cross-operator case access denied; host/container/loopback direct calls fail; mock still passes its contract tests. | Not started; depends on real/test backend behavior. |
+| M6: security and acceptance hardening | CSRF/origin matrix, query/token log redaction, cache-control, open-redirect cases, session/IdP/backend outage, compressed/streaming/report fidelity, rate/size limits, dependency install/audit, full browser/Node/Python regression. | Threat-model test matrix executed; no sensitive values in logs; 503/fail-closed verified; full suite green; residual production risks recorded. | Not started. |
+| M7: staging integration and handoff | Integrate the approved staging IdP/TLS/PostgreSQL/backend; operational runbooks, session/audit retention, key rotation, incident/failure procedures; handoff evidence. | Staging traces for sign-in, ownership, expiry, revocation and export bytes; ops review; production decisions signed off. Clinical/regulatory deployment approval remains a separate gate. | Not started; external dependencies unresolved. |
+
+M1 entry gate:
+
+1. Owner approves M1 scope and the decisions in `AUTH_ARCHITECTURE.md` §2.
+2. Docker Desktop + Compose (or an approved native equivalent) and PostgreSQL are available; the §17 checks pass without pulling images during M0.
+3. A development IdP is available. Keycloak remains a proposal, not a commitment.
+4. The backend owner accepts the identity assertion/mTLS mechanism, audience, expiry, request binding and replay-cache approach.
+5. TLS/hostnames, secret storage and operational ownership for the development stack are assigned.
+6. The authorization-aware test upstream and synthetic-data rules are approved.
+
+No auth dependency, container, image or system package is installed in M0. The pip dry-run resolved versions recorded in `AUTH_ARCHITECTURE.md` §15 are planning input only.

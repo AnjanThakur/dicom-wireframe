@@ -29,7 +29,7 @@ export function createCompanionChart(chart, { owns, onArc }) {
       await Plotly.react(chart, [{ name: 'Diameter', x: g.arc_length_mm, y: diameter,
         type: 'scatter', mode: 'lines', connectgaps: false, line: { color: '#315d99', width: 2 },
         hovertemplate: snapshot.full ? '%{x} mm · %{y} mm<extra></extra>' : '%{x:.2f} mm · %{y:.2f} mm<extra></extra>' }], {
-        height: 174, margin: { l: 61, r: 18, t: 10, b: 42 }, showlegend: false,
+        height: chart.clientHeight || 260, margin: { l: 61, r: 18, t: 10, b: 42 }, showlegend: false,
         paper_bgcolor: '#fff', plot_bgcolor: '#f5fafa', font: { color: '#365460', size: 11 },
         xaxis: { title: { text: 'Distance along vessel (mm)' }, fixedrange: true, range: [g.arc_length_mm[0], g.arc_length_mm.at(-1)] },
         yaxis: { title: { text: 'Diameter (mm)' }, fixedrange: true }, shapes: [],
@@ -50,6 +50,10 @@ export function createCompanionChart(chart, { owns, onArc }) {
   }
   return {
     sync(props) { current = props; void render().catch(() => { chart.hidden = true; }); },
+    resize(height) {
+      chart.style.height = height + 'px';
+      if (chart.data && !disposed) void Plotly.relayout(chart, { height, width: chart.clientWidth }).catch(() => {});
+    },
     clear() { current = null; rendered = null; chart.hidden = true; signature = ''; },
     dispose() { disposed = true; current = null; Plotly.purge(chart); },
   };

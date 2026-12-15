@@ -15,6 +15,7 @@ import { paintInterval, paintPracticeInterval, paintPracticeWidening } from './i
 import { displayMeasurement, workflowStages } from './workstation.mjs';
 import { createAcquisitionGallery } from './acquisition-gallery.mjs';
 import { createCompanionChart } from './companion-chart.mjs';
+import { attachViewportLayout } from './viewport-layout.mjs';
 const $ = id => document.getElementById(id);
 const titles = { precheck: "Image check", stage_a: "Preparing the vessel", stage_b: "Analysis", stage_v: "Simulation" };
 const inaccessibleCases = new Set();
@@ -221,6 +222,9 @@ const companion = createCompanionChart($("diameter-chart"), {
     else chooseLinked(arc, persistent);
   },
 });
+const viewportLayout = attachViewportLayout({ workspace: $("case-workspace"), grid: document.querySelector('.cine-grid'),
+  imageStage: $("image-stage"), chartStage: $("chart-stage"), profile: document.querySelector('.profile-workspace'),
+  companionPanel: $("companion-panel"), isInteracting: () => Boolean(boundaryHandles?.dragging || linked.current && linked.current !== linked.persistent), onChange: sizes => { companion.resize(sizes.companion); schedulePlot(); } });
 const wideProfiles = matchMedia('(min-width: 1600px)');
 $("dual-profile").checked = wideProfiles.matches;
 let profilePreference = false;
@@ -690,6 +694,7 @@ async function loadFrame() {
     if (!current()) return;
     if (viewer.width !== image.naturalWidth) viewer.width = image.naturalWidth;
     if (viewer.height !== image.naturalHeight) viewer.height = image.naturalHeight;
+    $("case-workspace").style.setProperty("--frame-aspect", String(viewer.width / viewer.height));
     $("frame-message").hidden = true;
     shownImage = image;
     state.shownFrame = frame;
@@ -1004,6 +1009,7 @@ function render() {
 
 function renderWorkstation() {
   if (!state.case) return;
+  $("analysis-panel").classList.toggle("empty-practice-results", practice() && !practiceMeasured());
   $("header-identity").textContent = `${state.case.label} · ${state.series?.series_id || 'No acquisition'}`;
   $("acquisition-identity").textContent = practice() ? "Image measurements in pixels" : state.series ? `Acquisition ${state.series.series_id} · analysis v${state.case.analysis_version}` : 'No acquisition';
   const spacing = state.series?.pixel_spacing_mm;
@@ -1022,11 +1028,16 @@ function renderWorkstation() {
   const fallback = tracing() ? 'trace' : state.planOpen ? 'planning'
     : eligible() || active('stage_b') ? 'physiology' : state.extraction || state.practiceProfile ? 'extraction' : 'case';
   const currentStage = stages.find(stage => stage.id === presentationStage)?.available ? presentationStage : fallback;
+  const stageLabels = { case: 'Case / acquisition', trace: 'Trace', extraction: practice() ? 'Measured width' : 'Extraction', physiology: 'Physiology', planning: 'Planning', review: 'Review / export' };
+  let visibleStep = 0;
   for (const stage of stages) {
     const button = $("stage-" + stage.id);
     button.hidden = practice() && stage.id === "physiology";
+    if (!button.hidden) visibleStep++;
+    button.querySelector('b').textContent = stage.complete ? '✓' : String(visibleStep);
+    button.querySelector('.stage-label').textContent = stageLabels[stage.id];
     button.disabled = !stage.available;
-    button.title = stage.available ? `Open ${stage.id} workspace` : stage.reason;
+    button.title = stage.available ? `Open ${stageLabels[stage.id]}` : stage.reason;
     button.dataset.complete = String(stage.complete);
     button.setAttribute('aria-current', stage.id === currentStage ? 'step' : 'false');
     button.querySelector('small').textContent = !stage.available ? 'Unavailable' : stage.complete ? 'Available · complete' : stage.id === currentStage ? 'Current' : 'Available';
@@ -1101,7 +1112,8 @@ function updateLinked() {
   boundaryHandles?.sync();
   const value = linkedSamples().length ? linked.current : null;
   const panel = $("linked-panel");
-  panel.hidden = !value;
+  panel.hidden = !value || !linked.persistent;
+  viewportLayout.refresh();
   $("plot-position").hidden = !value || state.view === "transit";
   if (value && practiceMeasured()) {
     $("plot-position").textContent = measure(value.arc, "px") + " px along trace";
@@ -1180,6 +1192,9 @@ $("viewer-surface").addEventListener("click", event => {
 
 function renderResults(replot = true) {
   const { extraction, results } = state;
+  // Use an available output rather than leaving the selected physiology view blank before analysis.
+  if (!practice() && !tracing() && extraction && !results && state.view === 'results') state.view = 'diameter';
+  $("case-workspace").dataset.chartView = state.view;
   const evaluationCurrent = evaluatedInterval && state.interval
     && evaluatedInterval.proximal_arc_mm === state.interval.proximal_arc_mm
     && evaluatedInterval.distal_arc_mm === state.interval.distal_arc_mm;
@@ -1198,7 +1213,7 @@ function renderResults(replot = true) {
   $("result-meta").hidden = tracing() || !(residual || modifiable || lever);
   for (const tab of tabs) {
     tab.hidden = practice();
-    tab.disabled = practice() || tracing() || tab.dataset.view !== "results" && !extraction;
+    tab.disabled = practice() || tracing() || (tab.dataset.view === "results" ? !results : !extraction);
     tab.setAttribute("aria-pressed", String(tab.dataset.view === state.view));
   }
   const samples = Array.isArray(extraction?.transit_display?.samples) ? extraction.transit_display.samples : [];
@@ -1445,15 +1460,16 @@ async function renderPlot() {
     $("plot-note").textContent = note;
     $("plot-note").hidden = !note;
     if (!data.length) return;
-    const height = state.planOpen ? 184 : 228;
+    const height = matchMedia("(min-width: 1000px) and (min-height: 650px)").matches ? viewportLayout.sizes.main : state.planOpen ? 238 : 286;
     chart.style.height = height + 'px';
+    const axisTitle = axisY === 'Normalized contrast intensity' && height < 200 ? 'Normalized <br>contrast <br>intensity' : axisY;
     await window.Plotly.react(chart, data, {
-      margin: { t: showLegend ? 35 : 10, l: 61, r: 18, b: 42 }, height,
+      margin: { t: showLegend ? 35 : 10, l: 61, r: 18, b: 42 }, height, width: chart.clientWidth,
       paper_bgcolor: "#fff", plot_bgcolor: "#f5fafa", font: { color: "#365460", size: 11 },
       showlegend: showLegend, legend: { orientation: "h", x: 0, y: 1.2 },
       xaxis: { title: { text: axisX }, fixedrange: true, gridcolor: "#dbe6e9",
         range: data[0]?.x?.length ? [data[0].x[0], data[0].x.at(-1)] : undefined },
-      yaxis: { title: { text: axisY }, fixedrange: true, showticklabels: !isResults, gridcolor: "#dbe6e9" },
+      yaxis: { title: { text: axisTitle, font: axisTitle.includes('<br>') ? { size: 11 } : undefined }, fixedrange: true, showticklabels: !isResults, gridcolor: "#dbe6e9" },
       shapes, hovermode: "closest",
     }, { displayModeBar: false, responsive: true, displaylogo: false });
     if (!session.owns(context)) { chart.hidden = true; schedulePlot(); return; }
@@ -2132,6 +2148,7 @@ window.addEventListener('pagehide', () => {
   viewerEvents.abort();
   gallery.dispose();
   companion.dispose();
+  viewportLayout.dispose();
   viewport.dispose();
   session.dispose();
   submittedParams.clear();

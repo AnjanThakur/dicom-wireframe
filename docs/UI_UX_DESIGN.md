@@ -52,3 +52,57 @@ Frequent actions stay visible. Technical details use disclosure. Clinical warnin
 ## Evaluation plan
 
 Before source changes, rerun all 166 Phase 5 tests and checkpoint only intended Phase 5 changes locally. Capture before and after views for case/acquisition, cine, tracing, branches, diameter/TIC, physiology, inspection, planning, simulation, audit/export, no_call, hard stop and missing/degraded data. Exercise actual synthetic workflows at 1280×720, 1366×768 and 1920×1080, plus a constrained width. Check keyboard paths, warnings, scrolling, overflow, registration, interval alignment, stale thumbnails, simultaneous graphs and duplicate requests/listeners. Record actual outcomes and limitations in PHASE_6_ACCEPTANCE.md; proposed checks remain pending until executed. Stop before Phase 7.
+
+## Image-focused layout follow-up — 2026-12-14
+
+The owner requested sticky right-side controls, initially collapsed workflow navigation and more emphasis on the Canvas image with less dark padding. The workflow now uses a native keyboard-operable disclosure, closed on initial load, with the current stage visible in its summary. All five practice steps and all six clinical steps retain their existing availability rules. Clinical messages and contextual guidance remain outside the disclosure.
+
+At desktop widths of at least 1000 px, the right task column sticks 50 px below the window top and scrolls internally when its content exceeds the remaining viewport. The scrollbar remains available; tab focus scrolls controls into view. Below that width it returns to normal document flow. The image column scrolls normally.
+
+The fitted image uses the decoded frame's actual width/height ratio to size its surface. The surrounding spare area is neutral gray rather than a dark letterbox. Object-fit remains contain, with no default crop or zoom; the shared source-coordinate transform remains unchanged. At 1366×768 the practice image surface is 468 px high (previously 353 px), while the clinical surface is 403 px high to retain on-screen playback controls. Expanded viewing retains its original full dialog surface. No clinical or practice measurement, API request or frozen resource changed.
+
+Synthetic screenshots: [practice tracing](screenshots/ui-layout-followup/practice-trace.png) and [clinical planning after scrolling](screenshots/ui-layout-followup/clinical-planning.png). To review, open the default practice page, expand/collapse Workflow with Enter, trace and analyze, then open planning and scroll the page/task panel. Resize below 1000 px to check normal panel flow. Clinical playback controls remain below the fitted image.
+
+## Space allocation completion — 2026-12-14
+
+This replaces the initial follow-up's gray surround and fixed split. On desktop, the image column is sized from the decoded frame aspect ratio, viewport height and a compact 104 px tool rail. The image stage and fitted surface have the same bounds: no extra gray/white strips are reserved inside the viewer. The full source frame remains intact. Blank pixels supplied by the image are not removed or stretched.
+
+Case identity and the initially collapsed workflow share one header row. The workflow opens as an anchored menu instead of pushing the image downward. Tools sit vertically beside the image on desktop and return to a horizontal toolbar on smaller screens. The expanded dialog retains its full-height image row and horizontal tools. Clinical playback remains beneath the frame.
+
+Acquisition selection, exact quality copy, a compact lazily loaded preview and secondary details now share a short card in the task column. Thumbnail navigation remains bounded, scrollable and keyboard accessible; focusing an off-screen acquisition reveals it before its preview loads. The separate full-height acquisition rail is removed. The empty pre-analysis practice results card is not displayed; real results and all clinical action/error states retain their existing rules. A data-free task area is not filled with fabricated results or decorative content.
+
+Main charts are 286 px high, or 238 px during planning. The companion diameter plot uses an actual 260 px Plotly layout, matching its container. Where the task panel is at least 760 px wide, the two profiles share a row. Otherwise they stack. The shared selection/interval state is unchanged. Graph overflow is contained during responsive Plotly reflow. The sticky task column and mobile normal flow remain.
+
+At 1366×768 the fitted practice frame is 618×618 px and the clinical frame 578×578 px, versus 468×468 and 403×403 after the initial follow-up. Those are layout measurements, not clinical accuracy claims. Shorter screens reserve sufficient space for playback; mobile panels stack with a full-width, aspect-preserving frame.
+
+Current synthetic captures: [tracing](screenshots/ui-space-allocation/practice-trace.png), [practice simulation](screenshots/ui-space-allocation/practice-simulation.png), [clinical results](screenshots/ui-space-allocation/clinical-results.png), [clinical planning](screenshots/ui-space-allocation/clinical-planning.png), [wide linked profiles](screenshots/ui-space-allocation/wide-linked-profiles.png). Previous screenshots remain historical comparisons.
+
+Normal-flow viewer rows use content sizing; this removes the former 126 px unused row beneath playback. The deliberate 5 px spacing between controls is retained. The dialog uses a bounded flexible image row instead. Browser checks reject additional trailing blank space beyond that configured gap.
+
+## Single-page desktop correction — 2026-12-14
+
+The owner's three screenshots demonstrate that the prior content-sized workstation could still leave an empty physiology panel before analysis and overflow vertically in transit view. This section supersedes its desktop scrolling behavior. At widths ≥1000 px and heights ≥650 px, the shell fits the actual viewport: header and case context have natural height; image/task space consumes the remaining height. Image, playback, reference controls, normal graph controls and sample metadata stay inside the window. Smaller/shorter screens retain document flow for readability.
+
+A small `viewport-layout.mjs` measures available presentation dimensions with ResizeObserver and requestAnimationFrame. It sizes the image column from the actual frame aspect and available stage height, maintains a usable minimum width when linked readouts wrap, and derives Plotly height/width from graph space. It does not fetch data or modify clinical values. Observers/listeners are disposed on pagehide. Layout changes wait until hover/interval gestures finish so reflow cannot clear hover or cancel a release submission. Temporary hover uses the stable graph position readout; the full inspector opens for a persistent selection.
+
+Before physiology exists, a verified extraction opens in Diameter. The unavailable Physiology tab is disabled until results exist; all supplied outcomes/reasons remain separate and unchanged. Choosing a graph never submits analysis. No placeholder clinical curve is fabricated.
+
+Acquisition metadata and preview use a compact card, redundant single-acquisition paging count is suppressed, and the sample selector/navigation share a row. Transit metadata uses a compact grid with every supplied field retained. Planning controls sit beside the graph instead of stacking below it. The graph expands into unused space in simple views and contracts to accommodate sample details in transit view. Long technical disclosures or unusually long warning payloads can use accessible internal overflow; they are not clipped or discarded to enforce a screenshot. Normal desktop paths are tested for both document and panel scroll overflow, including final sample fields and reference controls.
+
+Desktop acceptance sizes: 1280×720, 1366×768, 1920×985 (matching the owner's screenshots) and 1920×1080. Five new browser cases cover all clinical graph views at these sizes and practice planning. Exact coordinate, overlay, gesture, request ownership, debounce and export checks remain in the regression suite.
+
+A transit-axis title wraps its three words in a graph below 200 px high, using the existing 11 px chart-text size so the full label fits. Final matching review images: [available extraction](screenshots/ui-single-page/available-extraction.png), [diameter](screenshots/ui-single-page/diameter.png), [transit](screenshots/ui-single-page/transit.png), [1280×720 transit](screenshots/ui-single-page/transit-1280.png), [planning](screenshots/ui-single-page/planning.png). The original white image background remains part of the source frame; the empty right-hand panel and below-window metadata shown in the owner's screenshots are corrected.
+
+## Visible workflow navigation — 2026-12-14
+
+The latest owner reference supersedes the collapsed workflow menu. Primary tasks stay visible in the header and are directly clickable: Case/acquisition, Trace, Extraction, Physiology, Planning and Review/export. Practice shows its five supported tasks and labels its local output Measured width. The reference's Deployment and actual Post-stent stages are not added; they remain unsupported contract scope.
+
+The change removes an interaction before every stage choice and makes current/completed/unavailable states recognizable without opening a menu. Completed circles use a checkmark; the current step has an underline and heavier outline; disabled steps retain their capability-based explanation in the title and accessible status text. Native buttons preserve keyboard operation and focus. Availability and job submission rules are unchanged.
+
+Desktop navigation shares the existing header height, preserving the single-page workspace. Narrower layouts show all steps in a separate wrapping header row rather than hiding them. Secondary image/audit details retain disclosures. This reflects the product priority: frequent task choices and meaningful next actions are exposed; cosmetic styling is secondary. Current captures: [clinical desktop](screenshots/ui-visible-workflow/clinical-desktop.png), [1280×720 planning](screenshots/ui-visible-workflow/clinical-planning-1280.png), [practice](screenshots/ui-visible-workflow/practice-1280.png).
+
+## Authentication UX boundary — M0 design
+
+No auth UI is implemented in M0. Future frontend work keeps the workstation's existing visual language: sign-in is a top-level redirect to the IdP, the case URL is preserved for return, and the authenticated page uses the gateway-owned `/api/v1/me` identity without adding fields to the frozen schema. Logout is an explicit POST action. 401 recovery preserves the case URL and clears protected views; 403 keeps the backend's ownership message; 503 is presented as infrastructure status, not a clinical error and not a redirect loop.
+
+The page must not display admin capabilities, cross-operator case access, session-management controls or registration links unless those capabilities are explicitly approved. Session/CSRF bootstrap data is not rendered as clinical content. The login/logout design is specified in [AUTH_ARCHITECTURE.md](AUTH_ARCHITECTURE.md); browser acceptance is an M4 exit criterion.

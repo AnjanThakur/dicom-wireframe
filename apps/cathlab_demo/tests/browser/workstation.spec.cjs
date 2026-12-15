@@ -20,13 +20,24 @@ for (const [width, height] of [[1280,720],[1366,768],[1920,1080],[760,900]]) tes
   await page.setViewportSize({width,height});
   const m = await setup(page); await m.open(); await m.analyze();
   await expect(page.locator('#workflow')).toBeVisible();
+  await expect(page.locator('#workflow button:visible')).toHaveCount(6);
   await expect(page.locator('[data-view="diameter"]')).toBeVisible();
+  const frameBox=await page.locator('#viewer-surface').boundingBox();
+  const stageBox=await page.locator('#image-stage').boundingBox();
+  expect(Math.abs(stageBox.width-frameBox.width)).toBeLessThan(2);
+  expect(Math.abs(stageBox.height-frameBox.height)).toBeLessThan(2);
+  const trailingGap=await page.locator('#viewer-pane').evaluate(el=>{
+    const children=[...el.children].map(child=>child.getBoundingClientRect()).filter(box=>box.height>0);
+    return el.getBoundingClientRect().bottom-Math.max(...children.map(box=>box.bottom))-parseFloat(getComputedStyle(el).rowGap);
+  });
+  expect(trailingGap).toBeLessThan(2);
   await expect(page.locator('#result-details')).not.toHaveAttribute('open');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   if (width >= 1280) {
     await expect(page.locator('#frame-controls')).toBeInViewport();
     await expect(page.locator('#viewer-surface')).toBeInViewport({ratio: .9});
   }
+  await expect(page.locator('#workflow')).toBeVisible();
   const posts = m.hits.filter(h => h.method === 'POST').length;
   await page.locator('#stage-extraction').click();
   await expect(page.locator('#cine-chart .g-ytitle')).toHaveText('Vessel diameter (mm)');
@@ -97,7 +108,9 @@ test('thumbnail paging is bounded and delayed acquisition previews cannot cross 
     active++; peak=Math.max(peak,active); started.resolve(); await held.promise; active--;
     await route.fallback().catch(()=>{});
   });
-  await m.open(); await started.promise;
+  await m.open();
+  await page.locator('.acquisition[data-series-id="s2"]').focus();
+  await started.promise;
   await expect(page.locator('.acquisition')).toHaveCount(8);
   expect(peak).toBeLessThanOrEqual(2);
   await page.locator('#gallery-next').click();
@@ -116,7 +129,9 @@ for (const status of [401,403]) test(`thumbnail ${status} uses authoritative acc
     started.resolve(); await held.promise;
     await route.fulfill({status,json:{error:{code:status===401?'AUTH.SESSION_EXPIRED':'AUTHZ.NOT_OWNER',message:'Synthetic preview access removed.'}}});
   });
-  await m.open(); await started.promise; held.resolve();
+  await m.open();
+  await page.locator('.acquisition[data-series-id="s2"]').focus();
+  await started.promise; held.resolve();
   await expect(page.locator('#case-workspace')).toBeHidden();
   await expect(page.locator('#notice')).toContainText('Synthetic preview access removed.');
   await expect(page.locator('#header-identity')).toBeEmpty();
@@ -168,4 +183,40 @@ test('core workstation text contrast, control targets and focus indicators remai
   await page.keyboard.press('Tab');
   await expect(page.locator('[data-viewer-tool="pan"]')).toBeFocused();
   expect(await page.locator('[data-viewer-tool="pan"]').evaluate(el=>getComputedStyle(el).outlineStyle)).not.toBe('none');
+});
+
+
+test('desktop workspace stays fixed while task controls remain visible', async ({ page }) => {
+  await page.setViewportSize({width:1366,height:768});
+  const m=await setup(page); await m.open(); await m.analyze();
+  await page.evaluate(()=>window.scrollTo(0,220));
+  expect(await page.evaluate(()=>scrollY)).toBe(0);
+  await page.locator('#plan-stent').click();
+  await expect(page.locator('#stent-diameter')).toBeInViewport({ratio:1});
+  await expect(page.locator('#simulate')).toBeInViewport({ratio:1});
+  await expect(page.locator('#frame-controls')).toBeInViewport({ratio:1});
+  await page.setViewportSize({width:760,height:900});
+  expect(await page.locator('#analysis-column').evaluate(el=>getComputedStyle(el).position)).toBe('static');
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(m.hits.filter(h=>h.path.endsWith('/virtual-stent'))).toHaveLength(0);
+});
+
+test('practice opens with five visible direct workflow steps and an uncropped canvas', async ({ page }) => {
+  await page.setViewportSize({width:1366,height:768});
+  await page.goto('/');
+  await expect(page.getByRole('heading',{name:'Practice angiogram',exact:true})).toBeVisible();
+  await expect(page.locator('#workflow')).toBeVisible();
+  await expect(page.locator('#stage-trace')).toHaveAttribute('aria-current','step');
+  await expect(page.locator('#analysis-panel')).toBeHidden();
+  await expect(page.locator('#workflow button:visible')).toHaveCount(5);
+  await page.locator('#stage-case').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#case-menu')).toHaveAttribute('open');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#case-menu')).not.toHaveAttribute('open');
+  const box=await page.locator('#viewer-surface').boundingBox();
+  expect(box.height).toBeGreaterThanOrEqual(460);
+  const fit=await page.locator('#viewer').evaluate(el=>getComputedStyle(el).objectFit);
+  expect(fit).toBe('contain');
+  await page.screenshot({path:'tmp/ui-layout-practice.png',fullPage:true});
 });

@@ -117,10 +117,10 @@ test('UC11 rejects inconsistent or malformed artifacts and uses shared missing/s
   await page.locator('#report').click();
   await expect(page.locator('#notice')).toHaveText('Report unavailable.');
   await expect(page.locator('#case-title')).toHaveText('Case A');
-  response = { status: 503, json: { error: { code: 'SYSTEM.UNAVAILABLE', message: 'Report service unavailable.' } } };
+  response = { status: 503, json: { error: { code: 'SYSTEM.WORKSTATION_UNAVAILABLE', message: 'Report service unavailable.' } } };
   await page.locator('#report').click();
   await expect(page.locator('#system-message')).toHaveText('Report service unavailable.');
-  response = { status: 403, json: { error: { code: 'AUTH.FORBIDDEN', message: 'Case access revoked.' } } };
+  response = { status: 403, json: { error: { code: 'AUTHZ.NOT_OWNER', message: 'Case access revoked.' } } };
   await page.locator('#report').click();
   await expect(page.locator('#case-workspace')).toBeHidden();
   await expect(page.locator('#case-menu')).toHaveJSProperty('open', true);

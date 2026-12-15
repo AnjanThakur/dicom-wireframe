@@ -368,8 +368,15 @@ test('malformed baseline length is withheld with integrity feedback', async ({ p
   await m.open();
   await page.locator('#run-analysis').click();
   await expect(page.locator('#analysis-action-notices')).toContainText('could not be verified');
-  await expect(chart(page)).toBeHidden();
+  // Invalid physiology is withheld while the independently verified extraction remains available.
+  await expect(chart(page).locator('.g-ytitle')).toHaveText('Vessel diameter (mm)');
+  const traces = await chart(page).evaluate(el => el.data.map(trace => ({ name: trace.name, y: trace.y })));
+  expect(traces.map(trace => trace.name)).toEqual(['Diameter']);
+  expect(traces[0].y).toEqual(oracle('extraction_display').vessel_geometry_display.diameter_mm);
+  await expect(page.locator('[data-view="results"]')).toBeDisabled();
   await expect(page.locator('#result-tools')).toBeHidden();
+  await expect(page.locator('#result-meta')).toBeHidden();
+  await expect(page.locator('#transit-meta')).toBeHidden();
 });
 
 test('reload leaves old jobs case-level and does not resubmit computation', async ({ page }) => {
