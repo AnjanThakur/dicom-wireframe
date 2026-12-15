@@ -8,9 +8,14 @@ $principals = @($identity, [System.Security.Principal.SecurityIdentifier]::new('
 $paths = @(Get-Item -LiteralPath $directory) + @(Get-ChildItem -LiteralPath $directory -Force -File)
 foreach ($item in $paths) {
     if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Refusing secret reparse point.' }
-    $acl = Get-Acl -LiteralPath $item.FullName
+    # Construct a DACL-only descriptor: round-tripping Get-Acl can ask
+    # Set-Acl to rewrite audit metadata and require SeSecurityPrivilege.
+    if ($item.PSIsContainer) {
+        $acl = [System.Security.AccessControl.DirectorySecurity]::new()
+    } else {
+        $acl = [System.Security.AccessControl.FileSecurity]::new()
+    }
     $acl.SetAccessRuleProtection($true, $false)
-    foreach ($rule in @($acl.Access)) { [void]$acl.RemoveAccessRuleSpecific($rule) }
     foreach ($principal in $principals) {
         if ($item.PSIsContainer) {
             $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($principal, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
@@ -19,6 +24,6 @@ foreach ($item in $paths) {
         }
         $acl.AddAccessRule($rule)
     }
-    Set-Acl -LiteralPath $item.FullName -AclObject $acl
+    [System.IO.FileSystemAclExtensions]::SetAccessControl($item, $acl)
 }
 Write-Output 'Secret ACLs restricted to current user, SYSTEM and Administrators.'

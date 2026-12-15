@@ -16,3 +16,5 @@ Reran node infra/auth/scripts/verify-oidc.mjs: 18 PASS lines, process exit 0. Ac
 Secrets ignored; templates contain placeholders. Conditional TOTP is configured but not enrolled: no MFA claim. Development HTTP/sslRequired none, local bootstrap admin, operational key rotation, HA, backups, production TLS and institutional identity remain future requirements, not production acceptance. Existing improved mock, frozen contract and UI are unchanged by remediation.
 
 Resources before M2: C approximately 4.84 GiB free, D 257.6 GiB; Docker 12 CPUs/7.9 GB, Keycloak approximately 527 MiB and PostgreSQL 52 MiB. Docker data relocated to D. No M1 blockers remain for isolated synthetic M2 development.
+
+Repeat-invocation verification exposed PowerShell Set-Acl audit privilege dependence. Switched to a fresh DACL-only descriptor through FileSystemAclExtensions.SetAccessControl; two consecutive invocations exit 0, preserving the three intended principals.
