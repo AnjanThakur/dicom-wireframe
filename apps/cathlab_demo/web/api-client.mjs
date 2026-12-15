@@ -17,19 +17,28 @@ export class RequestError extends Error {
 export const json = body => ({ method: 'POST', headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify(body) });
 
-export function createApiClient(session, onUnauthorized, fetcher = fetch) {
+export function createApiClient(session, onUnauthorized, fetcher = fetch, authentication = null) {
   // Retain in-flight mutations across navigation. Never replay a failed mutation.
   const mutations = new Map();
-  return async function request(path, options = {}, prefix = '/api/v1', responseType = 'json') {
+  const controllers = new Set();
+  async function request(path, options = {}, prefix = '/api/v1', responseType = 'json') {
+    const url = prefix + path;
+    if (!url.startsWith('/') || url.startsWith('//') || /[\\\r\n#]/.test(url)) throw new Error('API requests must use same-origin paths.');
+    const authContext = authentication?.capture();
     const context = session.capture();
     session.assert(context);
-    const method = options.method || 'GET';
+    const method = (options.method || 'GET').toUpperCase();
+    const headers = new Headers(options.headers);
+    authentication?.prepare(url, method, headers);
+    // FormData owns its multipart boundary; never supply a JSON content type.
+    if (typeof FormData !== 'undefined' && options.body instanceof FormData) headers.delete('Content-Type');
     const mutation = method !== 'GET' && method !== 'HEAD';
     const key = `${prefix}${path}/${context.version}/${method}/${typeof options.body === 'string' ? options.body : ''}`;
     const controller = session.controller();
+    controllers.add(controller);
     const timer = setTimeout(() => controller.abort(), 15000);
     async function perform() {
-      const response = await fetcher(prefix + path, { ...options, credentials: 'same-origin',
+      const response = await fetcher(url, { ...options, method, headers, credentials: 'same-origin',
         redirect: 'error', signal: controller.signal });
       if (!response.ok) {
         const body = await response.json().catch(() => null);
@@ -62,16 +71,22 @@ export function createApiClient(session, onUnauthorized, fetcher = fetch) {
         }
       }
       const result = await pending;
+      if (authentication && !authentication.owns(authContext)) throw new StaleOperation();
       session.assert(context);
       return result;
     } catch (error) {
+      if (authentication && !authentication.owns(authContext)) throw new StaleOperation();
+      // A current auth-session 401 is global, including images and stale case reads.
+      if (error.status === 401 && (authentication?.enabled || session.owns(context))) onUnauthorized(error);
       if (!session.owns(context)) throw new StaleOperation();
-      if (error.status === 401 && responseType !== 'image') onUnauthorized(error);
       throw error;
     } finally {
       clearTimeout(timer);
       session.release(controller);
+      controllers.delete(controller);
 
     }
   };
+  request.dispose = () => { for (const controller of controllers) controller.abort(); controllers.clear(); mutations.clear(); };
+  return request;
 }

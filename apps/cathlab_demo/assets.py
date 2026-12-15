@@ -1,6 +1,7 @@
 """Shared, explicit workstation asset allowlist; no application or mock imports."""
 
 REVIEW_FILES = {
+    "auth-session.mjs": "text/javascript",
     "session.mjs": "text/javascript", "api-client.mjs": "text/javascript",
     "extraction-display.mjs": "text/javascript", "result-integrity.mjs": "text/javascript",
     "cine-playback.mjs": "text/javascript", "frame-cache.mjs": "text/javascript",

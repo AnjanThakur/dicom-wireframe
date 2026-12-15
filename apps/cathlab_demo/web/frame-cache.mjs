@@ -81,14 +81,19 @@ export function createFrameCache({ capacity = 10, concurrency = 3, queueLimit = 
   return { request, peek, retainPrefetch, clear };
 }
 
-export async function decodeFrame(blob) {
+export async function decodeFrame(blob, signal) {
   const image = new Image();
   const url = URL.createObjectURL(blob);
+  const cancel = () => { image.src = ''; URL.revokeObjectURL(url); };
   try {
+    if (signal?.aborted) throw new DOMException('Frame decode superseded.', 'AbortError');
+    signal?.addEventListener('abort', cancel, { once: true });
     image.src = url;
     await image.decode();
+    if (signal?.aborted) throw new DOMException('Frame decode superseded.', 'AbortError');
     return image;
   } finally {
+    signal?.removeEventListener('abort', cancel);
     URL.revokeObjectURL(url);
   }
 }

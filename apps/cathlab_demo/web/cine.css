@@ -121,3 +121,13 @@
 .transit-meta p { margin: 2px 0; font-size: .85rem; }
 .transit-meta[data-quality="degraded"] { background: #fff5df; border-inline-start-color: #aa741f; }
 .transit-meta[data-quality="missing"] { background: #edf0f4; border-inline-start-color: #637283; }
+
+/* Conceal protected surfaces before script startup and across BFCache restores. */
+html[data-session="pending"] body > header,
+html[data-session="pending"] body > main,
+html[data-session="closed"] body > header,
+html[data-session="closed"] body > main { visibility: hidden; }
+.auth-gate { position: fixed; inset: 20% auto auto 10%; max-width: 42rem; padding: 1.5rem; background: white; border: 1px solid #b9cad4; }
+.auth-gate[hidden] { display: none; }
+#operator-identity { max-width: 13rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#capability-notice { margin: 0 0 4px; padding: 4px 8px; font-size: 12px; }

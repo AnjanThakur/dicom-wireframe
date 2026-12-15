@@ -34,7 +34,7 @@ export function createCompanionChart(chart, { owns, onArc }) {
         xaxis: { title: { text: 'Distance along vessel (mm)' }, fixedrange: true, range: [g.arc_length_mm[0], g.arc_length_mm.at(-1)] },
         yaxis: { title: { text: 'Diameter (mm)' }, fixedrange: true }, shapes: [],
       }, { displayModeBar: false, responsive: true, displaylogo: false });
-      if (disposed || !owns(snapshot.context) || current?.geometry !== g) { chart.hidden = true; return; }
+      if (disposed || !owns(snapshot.context) || current?.geometry !== g) { chart.hidden = true; if (disposed) Plotly.purge(chart); return; }
       rendered = g; renderedPrecision = snapshot.full; signature = '';
       if (!installed) {
         chart.on('plotly_hover', event => onArc(event.points[0]?.x, false));
@@ -55,6 +55,6 @@ export function createCompanionChart(chart, { owns, onArc }) {
       if (chart.data && !disposed) void Plotly.relayout(chart, { height, width: chart.clientWidth }).catch(() => {});
     },
     clear() { current = null; rendered = null; chart.hidden = true; signature = ''; },
-    dispose() { disposed = true; current = null; Plotly.purge(chart); },
+    dispose() { disposed = true; current = rendered = null; renderedPrecision = null; signature = ''; Plotly.purge(chart); },
   };
 }

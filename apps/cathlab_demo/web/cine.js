@@ -1,4 +1,5 @@
 import { sampledValues, validAxis } from './extraction-display.mjs';
+import { createAuthentication } from './auth-session.mjs';
 import { createSession, StaleOperation } from './session.mjs';
 import { createApiClient, json } from './api-client.mjs';
 import { createJobPoller, terminal } from './job-poller.mjs';
@@ -51,6 +52,8 @@ let invalidLandingPreview = false;
 let chartRendering = false;
 let chartDirty = false;
 let redirectingToSignIn = false;
+let healthTimer;
+const reportURLs = new Set();
 const session = createSession(state);
 let refreshSequence = 0;
 let jobRevision = 0;
@@ -179,7 +182,7 @@ const eligible = () => {
   return state.results?.outcome_status !== "indeterminate" && Boolean(sampledValues(curve?.arc_length_mm, curve?.delta_p));
 };
 const landingAvailable = () => eligible() && validInterval(state.interval, state.results.curve.arc_length_mm);
-const landingEditable = () => landingAvailable() && !disposed && !state.case?.archived && !tracing() && !hashgateFailed();
+const landingEditable = () => !state.config.read_only && landingAvailable() && !disposed && !state.case?.archived && !tracing() && !hashgateFailed();
 const auditAvailable = () => Boolean(state.results) && state.results.outcome_status !== "indeterminate"
   && chainKnown() && !tracing() && !hashgateFailed();
 const hashgateFailed = () => state.jobs.some(job => job.analysis_version === state.case?.analysis_version
@@ -191,13 +194,35 @@ const practice = () => state.case?.case_id === practiceCase.case_id;
 const practiceMeasured = () => practice() && Boolean(state.practiceProfile) && !tracing();
 const practicePlanning = () => practiceMeasured() && state.planOpen;
 const checked = () => practice() || ["passed", "passed_with_warnings", "failed"].includes(state.series?.precheck_status);
-const writable = () => !disposed && Boolean(state.case) && !state.case.archived && !state.busy;
+const writable = () => !state.config.read_only && !disposed && Boolean(state.case) && !state.case.archived && !state.busy;
 const hasTrace = () => Boolean(annotations.accepted || state.extraction || latest("stage_a")
 );
 const tracing = () => checked() && (!hasTrace() || Boolean(annotations.draft));
 const isHardStop = job => job?.status === "Failed" && job.reasons.some(reason => reason.severity === "hard_stop"
   || reason.code === "PERSIST.STARTUP_HASH_MISMATCH");
-const request = createApiClient(session, authenticationRequired);
+const authentication = createAuthentication({
+  onEnd: clearAuthenticatedWorkspace,
+  onIdentity: user => { $('operator-identity').textContent = user?.display_name || ''; $('sign-out').hidden = !user; },
+  onNotice: text => message(text),
+  onGate: (status, text) => {
+    document.documentElement.dataset.session = status;
+    $('auth-gate').hidden = status === 'ready';
+    $('auth-status').textContent = text || 'Verifying session…';
+    $('sign-in').hidden = status !== 'closed';
+    $('auth-reload').hidden = status !== 'closed';
+  },
+});
+const request = createApiClient(session, authenticationRequired, fetch, authentication);
+authentication.setRequest(request);
+$('sign-in').addEventListener('click', () => authentication.signIn());
+$('auth-reload').addEventListener('click', () => location.reload());
+$('sign-out').addEventListener('click', async () => {
+  $('sign-out').disabled = true;
+  try { await authentication.logout(); } finally { $('sign-out').disabled = false; }
+});
+for (const type of ['pointerdown', 'keydown', 'input', 'wheel']) {
+  document.addEventListener(type, event => { void authentication.activity(event); }, { passive: true, signal: viewerEvents.signal });
+}
 let presentationStage = null;
 const measure = (value, kind = 'mm') => displayMeasurement(value, kind, $("display-precision").value === 'full');
 const gallery = createAcquisitionGallery({ element: $("acquisition-gallery"), previous: $("gallery-previous"),
@@ -248,8 +273,31 @@ document.addEventListener('keydown', event => {
   }
 }, { signal: viewerEvents.signal });
 
+function clearAuthenticatedWorkspace() {
+  if (disposed) return;
+  clearCase();
+  disposed = true;
+  request.dispose();
+  session.dispose();
+  viewerEvents.abort();
+  gallery.dispose(); companion.dispose(); viewportLayout.dispose(); viewport.dispose();
+  submittedParams.clear(); inaccessibleCases.clear(); backgroundNotices.clear();
+  for (const url of reportURLs) URL.revokeObjectURL(url);
+  reportURLs.clear();
+  clearInterval(healthTimer);
+  shownImage = null; frameCache.clear();
+  ink.clearRect(0, 0, viewer.width, viewer.height);
+  Plotly.purge(chart); chart.replaceChildren();
+  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+  document.querySelector('main').replaceChildren();
+  $('cases').replaceChildren(); $('case-menu').open = false;
+  $('header-identity').textContent = '';
+  state.registry = {}; state.config = {}; state.compute = false;
+}
+
 function authenticationRequired(error) {
   if (disposed) return;
+  if (authentication.enabled) { authentication.unauthorized(); return; }
   const signIn = state.config.sign_in_url;
   const returnTo = location.pathname + location.search;
   clearCase();
@@ -307,6 +355,7 @@ function errorNotice(error) {
 }
 
 function backgroundFailure(scope, error) {
+  if (error?.status === 401) { authenticationRequired(error); return; }
   if (error instanceof StaleOperation || disposed) return;
   if (error) backgroundNotices.set(scope, errorNotice(error));
   else backgroundNotices.delete(scope);
@@ -349,7 +398,7 @@ async function recover(error, target, action) {
   const caseMatch = /^\/cases\/([^/?]+)(?:[/?]|$)/.exec(error.path || "");
   const affectedCase = caseMatch ? decodeURIComponent(caseMatch[1]) : null;
   const caseMissing = error.status === 404 && affectedCase && /^\/cases\/[^/?]+$/.test(error.path);
-  if ((error.status === 403 && (affectedCase || state.case)) || caseMissing) {
+  if ((error.status === 403 && error.payload?.code === "AUTHZ.NOT_OWNER" && (affectedCase || state.case)) || caseMissing) {
     const id = affectedCase || state.case.case_id;
     inaccessibleCases.add(id);
     $("cases").querySelectorAll("button").forEach(button => {
@@ -673,9 +722,13 @@ function frameImage(index, foreground = true) {
     const blob = context.caseId === practiceCase.case_id
       ? await request("/practice/frame.png", {}, "", "image")
       : await request(path + "/frames/" + index, {}, "/api/v1", "image");
-    const image = await decodeFrame(blob);
     session.assert(context);
-    return image;
+    const controller = session.controller();
+    try {
+      const image = await decodeFrame(blob, controller.signal);
+      session.assert(context);
+      return image;
+    } finally { session.release(controller); }
   }, foreground);
 }
 
@@ -922,6 +975,7 @@ function jobRow(job) {
 }
 
 function render() {
+  if (disposed) return;
   $("system-message").hidden = practice() || (!pollingInterrupted && (state.compute || (!serviceNotice && backgroundNotices.has("health"))));
   $("system-message").textContent = pollingInterrupted ? [pollingNotice, "Connection interrupted. Checking job status again automatically."].filter(Boolean).join(" ") : serviceNotice || "Analysis service temporarily unavailable.";
   $("case-workspace").hidden = !state.case;
@@ -1332,6 +1386,7 @@ function renderLanding() {
 }
 
 function schedulePlot() {
+  if (disposed) return;
   chartDirty = true;
   if (chartRendering) return;
   chartRendering = true;
@@ -1351,6 +1406,7 @@ function intervalGraphEligible() {
 
 let plotEvents = false;
 async function renderPlot() {
+  if (disposed) { Plotly.purge(chart); return; }
   chartDirty = false;
   const context = session.capture();
   try {
@@ -1472,7 +1528,7 @@ async function renderPlot() {
       yaxis: { title: { text: axisTitle, font: axisTitle.includes('<br>') ? { size: 11 } : undefined }, fixedrange: true, showticklabels: !isResults, gridcolor: "#dbe6e9" },
       shapes, hovermode: "closest",
     }, { displayModeBar: false, responsive: true, displaylogo: false });
-    if (!session.owns(context)) { chart.hidden = true; schedulePlot(); return; }
+    if (!session.owns(context)) { chart.hidden = true; if (disposed) Plotly.purge(chart); else schedulePlot(); return; }
     if (!plotEvents) {
       chart.on("plotly_hover", event => {
         if (state.view === "transit" || tracing() || boundaryHandles?.dragging) return;
@@ -1495,7 +1551,7 @@ async function renderPlot() {
   } finally {
     chartRendering = false;
     if (chartDirty) schedulePlot();
-    else { chart.dataset.linkedShapes = ""; updateLinked(); }
+    else if (!disposed) { chart.dataset.linkedShapes = ""; updateLinked(); }
   }
 }
 
@@ -2061,11 +2117,12 @@ $("provenance").addEventListener("click", () => act(async () => {
 }, $("export-notices")));
 function downloadReport(blob, name) {
   const url = URL.createObjectURL(blob);
+  reportURLs.add(url);
   const link = document.createElement("a");
   link.href = url;
   link.download = name;
   link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => { URL.revokeObjectURL(url); reportURLs.delete(url); }, 1000);
 }
 
 $("report").addEventListener("click", () => act(async () => {
@@ -2098,7 +2155,7 @@ $("scenario-form").addEventListener("submit", event => {
 });
 
 async function checkHealth() {
-  if (disposed) return;
+  if (disposed || !authentication.ready) return;
   const context = session.capture();
   const sequence = ++healthSequence;
   try {
@@ -2118,15 +2175,19 @@ async function checkHealth() {
 async function initialize() {
   try {
     state.config = await request("/demo-config", undefined, "");
+    if (!await authentication.start(state.config)) return;
+    $('capability-notice').textContent = state.config.capability_notice || '';
+    $('capability-notice').hidden = !state.config.capability_notice;
     $("workspace-mode").textContent = "Synthetic demo";
     $("workspace-mode").hidden = !state.config.synthetic_mock;
-    const [, registry] = await Promise.all([request("/me"), request("/reason-codes")]);
+    const registry = authentication.enabled ? await request("/reason-codes")
+      : (await Promise.all([request("/me"), request("/reason-codes")]))[1];
     state.registry = registry.codes;
     const testView = state.config.synthetic_mock && new URLSearchParams(location.search).get("test") === "1";
     $("test-tools").hidden = !testView;
     $("developer").hidden = !testView;
     $("include-archived").disabled = false;
-    $("create-case").hidden = false;
+    $("create-case").hidden = Boolean(state.config.read_only);
     await checkHealth();
     const cases = await caseList();
     const requested = new URL(location.href).searchParams.get("case");
@@ -2136,13 +2197,18 @@ async function initialize() {
     if (initial) await openCase(initial);
     else $("case-menu").open = true;
   } catch (error) {
-    if (!(error instanceof StaleOperation) && !disposed) await recover(error);
+    if (!(error instanceof StaleOperation) && !disposed) {
+      document.documentElement.dataset.session = 'ready';
+      $('auth-gate').hidden = true;
+      await recover(error);
+    }
   }
 }
 initialize();
-const healthTimer = setInterval(checkHealth, 12000);
+healthTimer = setInterval(checkHealth, 12000);
 document.addEventListener("visibilitychange", () => { if (document.hidden) playback.pause(); }, { signal: viewerEvents.signal });
 window.addEventListener('pagehide', () => {
+  if (authentication.enabled) { authentication.suspend(); authentication.close(); return; }
   disposed = true;
   invalidateOperations();
   viewerEvents.abort();
@@ -2156,3 +2222,11 @@ window.addEventListener('pagehide', () => {
 }, { once: true });
 
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+
+// Background polling/playback never renews idle time. Foreground restoration is
+// concealed until a fresh server check; BFCache restoration reloads the shell.
+window.addEventListener('focus', async () => {
+  if (!authentication.enabled || !authentication.ready || disposed) return;
+  document.documentElement.dataset.session = 'pending';
+  await authentication.verify();
+});

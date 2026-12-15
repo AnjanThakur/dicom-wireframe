@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-session="pending">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -18,6 +18,7 @@
     </div>
     <nav id="workflow" class="workflow" aria-label="Clinical workflow"><button type="button" id="stage-case" data-stage="case" aria-describedby="workflow-help"><b>1</b> <span class="stage-label">Case / acquisition</span><small></small></button><button type="button" id="stage-trace" data-stage="trace" aria-describedby="workflow-help"><b>2</b> <span class="stage-label">Trace</span><small></small></button><button type="button" id="stage-extraction" data-stage="extraction" aria-describedby="workflow-help"><b>3</b> <span class="stage-label">Extraction</span><small></small></button><button type="button" id="stage-physiology" data-stage="physiology" aria-describedby="workflow-help"><b>4</b> <span class="stage-label">Physiology</span><small></small></button><button type="button" id="stage-planning" data-stage="planning" aria-describedby="workflow-help"><b>5</b> <span class="stage-label">Planning</span><small></small></button><button type="button" id="stage-review" data-stage="review" aria-describedby="workflow-help"><b>6</b> <span class="stage-label">Review / export</span><small></small></button></nav>
     <div class="header-actions">
+      <span id="operator-identity"></span><button id="sign-out" type="button" class="secondary small" hidden>Sign out</button>
       <span class="research" id="workspace-mode" hidden>Research demo</span>
       <details class="examples" id="case-menu">
         <summary class="button secondary">Cases</summary>
@@ -37,7 +38,14 @@
       </details>
     </div>
   </header>
+  <section id="auth-gate" class="auth-gate" aria-labelledby="auth-heading">
+    <h1 id="auth-heading">Cine Physiology</h1>
+    <p id="auth-status" role="status">Verifying session…</p>
+    <button id="sign-in" type="button" hidden>Sign in</button>
+    <button id="auth-reload" type="button" class="secondary" hidden>Reload</button>
+  </section>
   <main>
+    <p id="capability-notice" class="notice info" role="status" hidden></p>
     <div id="system-message" class="message" role="status" hidden></div>
     <div id="notice" class="message" role="status" hidden></div>
     <div id="background-notices" class="notices" role="status"></div>

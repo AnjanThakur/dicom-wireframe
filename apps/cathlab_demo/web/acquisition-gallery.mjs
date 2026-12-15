@@ -87,6 +87,6 @@ export function createAcquisitionGallery({ element, previous, next, caption, loa
       page = Math.max(0, Math.floor(selectedIndex / 8)); entries = items; key = nextKey; draw();
     },
     clear,
-    dispose() { clear(); previous.removeEventListener('click', goPrevious); next.removeEventListener('click', goNext); },
+    dispose() { clear(); entries = []; context = null; selected = ''; caption.textContent = ''; previous.removeEventListener('click', goPrevious); next.removeEventListener('click', goNext); },
   };
 }
