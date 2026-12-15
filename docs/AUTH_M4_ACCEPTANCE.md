@@ -37,3 +37,9 @@ The separate M3 upstream verifies request assertions and ownership. It is not th
 3. D: isolated actual-HTTP authenticated browser coverage, real Keycloak workflow, sanitized evidence; final full 384-test baseline plus M4 additions, static/smoke/integrity/secret checks, documentation and checkpoint.
 
 All implementation and browser acceptance below remain pending. Proposed coverage is not verification.
+
+### B — same-origin serving
+
+Shared `apps/cathlab_demo/assets.py` allowlist is used by standalone server and gateway. Gateway imports neither the geometric prototype nor shared mock. Existing Plotly bundle is vendored unchanged with its digest/license. CSP script policy omits unsafe-eval; rendered compatibility remains pending. Public `/demo-config` contains no identity/token and declares read-only limitations. Actual frame index now addresses supplied PNG; out-of-range returns 404. Static extraction job outcome describes supplied artifact availability, not a newly executed calculation.
+
+Focused Docker test run: **11 new HTTP tests passed**, exit 0, existing test image with source read-only bind; no build/install. Checkpoint follows. Remaining: C and D above.

@@ -538,3 +538,5 @@ CI-35 generic gateway-denial representation, CI-31 real backend trust and new CI
 ## M4 in progress — 2026-12-16
 
 Stage A environment recovery verified: C ~129 GiB and D ~354 GiB free; all four existing Docker services healthy. Restarted only the stopped synthetic upstream, without rebuild/reset/secrets regeneration. Persisted gateway sessions (14), migration, CathLab realm and four synthetic cases survived; SQLite integrity `ok`. See [AUTH_M4_ACCEPTANCE.md](AUTH_M4_ACCEPTANCE.md) for capability inventory and exact staged work remaining. M4 source changes and browser acceptance are pending. No M5 work or remote push.
+
+Stage B verified: actual workstation shell/shared asset allowlist served through gateway; no practice/test/geometric assets or clinical unauthenticated exemptions. Vendored existing Plotly bundle (unchanged, embedded MIT license) avoids introducing a plotting runtime dependency. Synthetic frame addressing corrected; supplied extraction job declares successful supplied-artifact availability. Eleven new actual-HTTP checks passed (exit 0). Stage C auth client/cleanup and Stage D browser/final acceptance remain pending.

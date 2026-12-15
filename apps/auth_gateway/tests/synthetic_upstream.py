@@ -95,7 +95,7 @@ class SyntheticUpstream:
     def record(self,row):
         series=self.read_json('series_meta.json'); series.update(case_id=row['id'],series_id=row['series'])
         job={'job_id':row['job'],'case_id':row['id'],'type':'stage_a','status':'Complete','analysis_version':1,
-             'created_at':'2026-12-09T10:00:00Z','reasons':[]}
+             'created_at':'2026-12-09T10:00:00Z','reasons':[], 'outcome':{'status':'success'}}
         return {'case_id':row['id'],'label':'Synthetic transport fixture','derived_status':'results_available',
                 'archived':False,'created_at':'2026-12-09T10:00:00Z','analysis_version':1,
                 'series':[series],'jobs':[job],'active_notices':[]}
@@ -153,7 +153,10 @@ class SyntheticUpstream:
                 if '/series/' in path and len(parts)>6 and parts[6]!=row['series']:
                     return self.error(404,'RESOURCE.NOT_FOUND','Resource not found.')
                 if '/frames/' in path:
-                    result=Response((self.fixtures/'frames/frame_0016.png').read_bytes(),media_type='image/png')
+                    index=parts[-1]
+                    if not index.isdigit() or not 0 <= int(index) < record['series'][0]['n_frames']:
+                        return self.error(404,'RESOURCE.NOT_FOUND','Resource not found.')
+                    result=Response((self.fixtures/f'frames/frame_{int(index):04d}.png').read_bytes(),media_type='image/png')
                 elif path.endswith('/report'):
                     result=Response(self.report(),media_type='application/json',headers={'Content-Disposition':'attachment; filename="synthetic-report.json"'})
                 elif path.endswith('/extraction'):

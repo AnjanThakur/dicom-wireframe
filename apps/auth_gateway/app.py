@@ -13,6 +13,7 @@ from .security import opaque, digest, valid_opaque, return_target
 from .store import Store
 from .oidc import OIDC, InvalidIdentity, ProviderUnavailable
 from .proxy import ClinicalProxy, ClinicalProxyMiddleware
+from .workstation import install, WORKSTATION_CSP
 
 log = logging.getLogger("cine.auth")
 # Libraries must not emit URLs, callback parameters, tokens or provider bodies.
@@ -73,7 +74,7 @@ def create_app(settings=None, *, clock=time.time):
         response.headers["Pragma"] = "no-cache"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Content-Security-Policy"] = "default-src 'none'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'"
+        response.headers["Content-Security-Policy"] = WORKSTATION_CSP
         if not s.development:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
         response.headers["X-Request-ID"] = request_id
@@ -109,9 +110,7 @@ def create_app(settings=None, *, clock=time.time):
             or not valid_opaque(value) or not secrets.compare_digest(digest(value), row["csrf_hash"])):
             raise Denied(403)
 
-    @app.get("/")
-    async def index():
-        return HTMLResponse('<!doctype html><html lang="en"><title>CathLab authentication</title><h1>CathLab authentication gateway</h1><p>Synthetic authentication and API verification only. Clinical workspace integration is pending.</p><a href="/auth/login">Sign in</a></html>')
+    install(app, s)
 
     @app.get("/auth/login")
     async def login(request: Request):
