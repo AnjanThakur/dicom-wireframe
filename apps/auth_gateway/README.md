@@ -1,6 +1,6 @@
-# Authentication gateway: M2 core and synthetic M3 routing
+# Authentication gateway: M4 workstation integration
 
-Separate FastAPI BFF. M2 supplies authentication/session core. M3 adds clinical API routing only through an explicitly synthetic trust profile and a separate authorization-aware fixture. Full frontend integration, real-backend clinical authorization and advanced IdP revalidation remain deferred. The existing clinical workspace and bundled mock are unchanged.
+Separate FastAPI BFF. M2 supplies authentication/session core. M3 adds clinical API routing only through an explicitly synthetic trust profile and a separate authorization-aware fixture. M4 serves the actual allowlisted workstation with session/bootstrap/CSRF/activity/logout and protected-state cleanup. Real-backend clinical authorization and advanced IdP revalidation remain deferred. The bundled mock and frozen contract remain unchanged. The authenticated synthetic product profile is explicitly read-only.
 
 M2-only runs with the M1 base and `compose.gateway.yaml` (clinical forwarding disabled). Add `infra/auth/compose.m3.yaml` for isolated synthetic routing. Startup/testing/shutdown: [M3 runbook](../../docs/AUTH_M3_ACCEPTANCE.md); historical core evidence: [M2 acceptance](../../docs/AUTH_M2_ACCEPTANCE.md).
 
@@ -52,3 +52,7 @@ Responses use aiter_raw without decompression or JSON rewriting. Content/conditi
 No clinical mutation is retried. A forwarded mutation with no authoritative response has unknown outcome and needs reconciliation. API 401/503 use existing codes. Generic gateway policy/CSRF rejections use bare HTTP responses because CI-35 has no approved generic clinical error code; upstream clinical error envelopes remain byte-exact. This mapping remains an explicit M4/contract gate.
 
 Run the full auth/proxy suite in one process at a time: it uses the dedicated M2 test database. Test TLS trusts a generated test CA instead of disabling verification. M3 browser/private-network probes are verification tools, not frontend integration. The production profile, TLS/service identity, real backend protocol/ownership, advanced revalidation, load/HA/rotation and clinical deployment remain unapproved/unverified.
+
+## M4 frontend
+
+See [M4 acceptance and complete startup/testing instructions](../../docs/AUTH_M4_ACCEPTANCE.md). `workstation.py` uses the shared clinical asset allowlist, with an empty public shell and strict same-origin CSP; `auth-session.mjs` owns memory-only auth state. `/demo-config` supplies public mode/capability information only; `/me` and `/bootstrap` supply validated identity and session CSRF before clinical requests. Unsupported synthetic clinical submissions and acquisition-unverified physiology/reports are disabled. The isolated browser fixture has stdin-only controls and is not part of the runtime image. New authenticated tests use `playwright.auth.config.cjs`, one worker, ports 8770/8771; do not run alongside the DB-using API suite.

@@ -196,3 +196,18 @@ M3 9a8ab1b / AUTH_M3_ACCEPTANCE.md adds 103 genuine HTTP negatives/positives to 
 | Sensitive log disclosure | Captured HTTP and live gateway scans: no secrets, assertions, callbacks, raw query/body or internal URLs | Retention/access/SIEM remain future operational decisions |
 
 M3 has no complete clinical frontend, periodic IdP lifecycle revalidation, actual clinical authorization or deployment acceptance. C space remains constrained; temporary data was kept on D with no unrelated cleanup or system-setting changes.
+
+## M4 frontend boundary — 2026-12-16
+
+| Threat | Implemented mitigation | Evidence / remaining boundary |
+|---|---|---|
+| Clinical request before identity/bootstrap | Sequential gateway /me + /bootstrap gate; no protected startup background traffic | Actual HTTP browser + Node bootstrap tests |
+| Missing CSRF or multipart corruption | Central header from memory; native FormData boundary; same-origin path restriction | Actual gateway JSON/multipart hashes and denial tests |
+| Old user response after expiry/navigation/logout | Independent auth generation plus existing case/series/version generation; 401 includes images/prefetch; abort and purge | Delayed extraction/user switch, image/poll/playback tests |
+| Cross-tab/history restored protected screen | Event-only BroadcastChannel; synchronous pagehide clearing; BFCache reload; blur/hidden conceal and fresh foreground checks | Cross-tab/Back tests; Chromium local synthetic evidence only |
+| Background work extends session | Trusted explicit events only; one-minute throttle; no renewal timer | Server last-seen comparisons; idle/absolute tests |
+| Gateway rejection masquerades as clinical ownership | Only explicit backend AUTHZ.NOT_OWNER removes owned case; generic HTTP denial neutral | Bare 403 frame and invalid-CSRF tests; CI-35 contract remains open |
+| Infrastructure failure causes login loops or false local logout | Explicit sign-in, no forced redirect; fail-closed startup; retain unsuccessful logout; unknown mutation outcome unreplayed | 503/bootstrap/logout/stream/timeout tests |
+| Synthetic backend invents clinical success | Read-only capability notice and disabled unsupported product operations; CI-08 safeguards retained | Capability inventory; transport probes explicitly separate from product workflow |
+
+No production security, real backend authorization, institutional IdP lifecycle revalidation, cross-browser/BFCache universality, prevention of OS screenshots or revocation of downloaded files is claimed. CSP still requires inline styles for existing Plotly; scripts do not permit unsafe-eval. Local HTTP loopback acceptance is not production TLS acceptance.
