@@ -466,4 +466,4 @@ M1–M7 are recorded in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). M1 is 
 
 ### Checkpoint
 
-The intended UI, test, documentation and auth-design changes are committed locally as the M0 checkpoint. The commit identifier is recorded in the immediately following local evidence commit. No remote push, M1 implementation or clinical-deployment claim is included.
+The intended UI, test, documentation and auth-design changes are committed locally as the M0 checkpoint: `7f795b1c01b05bb89f5c4e76b7642bb865e50c4f` (`Checkpoint viewport layout, single-page fit and visible workflow navigation`, 36 files). This evidence update records the identifier. No remote push, M1 implementation or clinical-deployment claim is included.

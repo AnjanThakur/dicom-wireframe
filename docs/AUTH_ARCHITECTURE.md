@@ -1,6 +1,6 @@
 # Authentication and authorization architecture
 
-Status: **M0 design record — 2026-12-15.** This document records development direction; it does not implement authentication, approve production policy, or change the frozen contract. No containers, images, auth dependencies or system packages were installed in M0. The companion threat analysis is [AUTH_THREAT_MODEL.md](AUTH_THREAT_MODEL.md). Milestones and the M1 entry gate are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+Status: **M0 design record — 2026-12-15**, included in local checkpoint `7f795b1c01b05bb89f5c4e76b7642bb865e50c4f`. This document records development direction; it does not implement authentication, approve production policy, or change the frozen contract. No containers, images, auth dependencies or system packages were installed in M0. The companion threat analysis is [AUTH_THREAT_MODEL.md](AUTH_THREAT_MODEL.md). Milestones and the M1 entry gate are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
 The approved decisions below are engineering choices for future development, not institutional production policy. Production identity provider, TLS, audit retention, operational ownership and real-backend identity propagation remain unresolved (see §13 and §15).
 
