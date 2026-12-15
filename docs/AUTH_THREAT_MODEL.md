@@ -1,6 +1,6 @@
 # Authentication and authorization threat model
 
-Status: **M0 design record — 2026-12-15.** Companion to [AUTH_ARCHITECTURE.md](AUTH_ARCHITECTURE.md). This is a development threat model, not a production security certification, clinical risk assessment or institutional policy. No controls below are implemented yet. M0 did not install containers, images or auth dependencies.
+Status: **M1 local infrastructure evidence — 2026-12-15.** Companion to [AUTH_ARCHITECTURE.md](AUTH_ARCHITECTURE.md); M1 acceptance evidence is [AUTH_M1_ACCEPTANCE.md](AUTH_M1_ACCEPTANCE.md). This is a development threat model, not a production security certification, clinical risk assessment or institutional policy. M1 implements only the local PostgreSQL/Keycloak foundation; gateway, session, CSRF, proxy, authorization and production controls remain future work.
 
 ## 1. Assets
 
@@ -114,7 +114,7 @@ Likelihood/impact are engineering priorities, not clinical risk scores.
 
 | Area | Minimum evidence | Milestone |
 |---|---|---|
-| OIDC login/callback | PKCE/state/nonce, wrong issuer/audience/nonce, replayed code, exact redirect URI. | M2 |
+| OIDC login/callback | **M1 IdP probe:** PKCE S256, matching state/nonce, exact issuer/audience, exact redirect, disabled implicit/password flows. Gateway state cookie, replay and callback tests remain M2. | M1 partial / M2 |
 | Session/cookie | Attributes, rotation, idle/absolute expiry, revocation, multiple sessions, replay old cookie. | M2 |
 | CSRF/origin | Cross-site/missing/wrong origin/token; GET logout; token from another session. | M2/M6 |
 | Revalidation/revocation | Disable, role removal, session revoke, back-channel logout, IdP outage. | M3/M5 |
@@ -126,7 +126,25 @@ Likelihood/impact are engineering priorities, not clinical risk scores.
 | Failure modes | Session-store/IdP/backend outage; 503 not 401; no anonymous fallback. | M5/M6 |
 | Regression | Current 197-test baseline plus browser auth acceptance. | Every milestone |
 
-## 7. Residual risks and explicit non-goals
+## 7. M1 local infrastructure evidence
+
+M1 verifies the following local, synthetic-only controls. They reduce local development risk but do not satisfy a gateway or production requirement by themselves.
+
+| Control | M1 evidence | Remaining gap |
+|---|---|---|
+| OIDC discovery/issuer | Exact issuer `http://127.0.0.1:8080/realms/cathlab`; auth/token/JWKS/introspection/end-session endpoints present. | Gateway discovery pinning and callback validation are M2. |
+| Authorization Code + PKCE | Real Chromium probe completed code flow with `S256`, matching `state`, matching `nonce`, and validated ID/access token signatures, issuer, audience and operator role. | The probe owns its state/nonce/PKCE, not the gateway's transaction cookie. Negative callback/replay tests are M2. |
+| Client restrictions | Confidential client; standard flow enabled; implicit, direct password and service-account flows disabled; exact redirect and post-logout URIs; audience mapper present. | Gateway client authentication, token storage and logout orchestration are M2. |
+| Registration/MFA | Registration disabled; conditional TOTP flow present. | No synthetic user is enrolled; `acr`/`amr` enforcement and a live MFA sign-in are M2/M6. |
+| Brute force/passwords | Five failures lock `operator.two`; reset restores sign-in; SCRAM-SHA-256 password hashes; length/history/not-username policy. | Gateway rate limits and account-lifecycle operations are not implemented. |
+| SSO/logout | SSO session persists across a second authorization request; RP-initiated logout returns to the exact post-logout URI and invalidates the token; post-logout `prompt=none` requires sign-in. | Session cookie/CSRF/POST-only gateway logout and multiple-session revocation are M2/M6. |
+| Database isolation | Separate databases/owners; no `CONNECT` for `cine_gateway` to `keycloak`, `cine_clinical` or `postgres`; gateway DDL denied and DML allowed only in the empty `gateway` schema. | Session tables, row-level ownership and gateway/session queries do not exist yet. |
+| Secret handling | Generated secrets are ignored; placeholders only in tracked files; 11 secret names scanned against tracked/untracked text and both container logs with zero hits. | Production secret store, rotation, backup and access ownership are unresolved. |
+| Exposure | Keycloak only `127.0.0.1:8080`; management `9000` and PostgreSQL `5432` unpublished; private backend network; `no-new-privileges`. | HTTP/TLS, HA, host hardening, firewall/ops network and production certificates are unresolved. |
+
+The M1 probe is **IdP-only** and cannot be cited as gateway login, session, CSRF, clinical authorization or real-backend evidence. The preserved mock remains a contract fixture and has no auth/ownership checks.
+
+## 8. Residual risks and explicit non-goals
 
 - A compromised gateway or IdP remains high impact; this design limits but does not eliminate that risk.
 - Browser malware, a compromised workstation or a malicious operator with valid credentials is not fully mitigated by server-side auth.
@@ -134,5 +152,10 @@ Likelihood/impact are engineering priorities, not clinical risk scores.
 - Session-store compromise can expose active session hashes/metadata; raw IDs are not stored, but incident response and key rotation are required.
 - Clinical correctness, image integrity and reporting validity remain backend/clinical validation concerns; auth does not establish them.
 - No production TLS/CA, HSM/KMS, WAF, DLP, SIEM, regulatory retention or institutional policy is approved by this document.
+- M1 runs Keycloak with `start-dev`, `sslRequired=none`, loopback HTTP and a local PostgreSQL volume. It is not hardened, highly available, backed up or suitable for production. PostgreSQL uses image-default `trust` for local-socket/loopback connections inside the container; other containers use SCRAM-SHA-256 and no host port is published. TLS is disabled locally.
+- TOTP is configured as a conditional factor but no synthetic user is enrolled; MFA is not proven end-to-end in M1.
+- Polling, playback and automatic refresh must not keep a session alive. M1 cannot enforce this because no gateway session exists; M2 must define which requests update `last_seen_at`.
+- The current bootstrap validator accepts an absolute HTTPS URL and cannot distinguish a gateway login URL from an IdP authorization URL by syntax. Deployment configuration/tests must enforce the gateway origin; this is an M2/M4 gap.
+- Gateway-generated CSRF/origin failures are not clinical case-ownership failures and must not reuse `AUTHZ.NOT_OWNER` or invent `AUTH.FORBIDDEN`; the exact contract-compatible code remains open (CI-35).
 - The current mock and fixture mode do not implement auth/ownership and cannot be cited as authorization evidence.
 - `AUTH.FORBIDDEN` is not a frozen reason-registry code and is not part of this design. Only contract-documented HTTP-level codes may be used unless the owner approves a registry change.

@@ -462,8 +462,50 @@ The design corrects the earlier open points: `AUTH.FORBIDDEN` is not used becaus
 
 Unresolved: production IdP/tenant and MFA policy; TLS/hostnames/reverse proxy; backend trust mechanism and key/replay-cache ownership; real-backend identity propagation; session-store HA/backups/encryption; audit retention/access; operational on-call ownership; backend timeout/job/report-size guarantees; dependency compatibility; and Docker/Compose/PostgreSQL availability. Docker Desktop, Compose and `psql` are absent on this workstation; Java 25 is present but is not a substitute. Keycloak is only a proposed development IdP. Exact prerequisite checks are in `AUTH_ARCHITECTURE.md` §17.
 
-M1–M7 are recorded in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). M1 is **not started** and remains blocked on owner approval, Docker/Compose/PostgreSQL, an available IdP, TLS/operational ownership and backend trust agreement. M0 is design-ready, not environment-ready and not production-approved.
+M1–M7 are recorded in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). At the M0 checkpoint, M1 had not started and remained blocked on owner approval, Docker/Compose/PostgreSQL, an available IdP, TLS/operational ownership and backend trust agreement. The M1 section below records the subsequently authorized local infrastructure; production prerequisites remain open. M0 is design-ready, not environment-ready and not production-approved.
 
 ### Checkpoint
 
 The intended UI, test, documentation and auth-design changes are committed locally as the M0 checkpoint: `7f795b1c01b05bb89f5c4e76b7642bb865e50c4f` (`Checkpoint viewport layout, single-page fit and visible workflow navigation`, 36 files). This evidence update records the identifier. No remote push, M1 implementation or clinical-deployment claim is included.
+
+## M1 local authentication infrastructure — 2026-12-15
+
+M1 was authorized as **local, synthetic-only authentication infrastructure**. The implemented scope is Docker Compose, PostgreSQL and a replaceable Keycloak development IdP. The gateway, OIDC callback/session handler, session cookie/CSRF, frontend authentication, clinical proxy, identity assertion and clinical authorization were deliberately **not** implemented. The earlier plan's gateway skeleton and gateway-owned login proof moved to M2.
+
+Full evidence is in [AUTH_M1_ACCEPTANCE.md](AUTH_M1_ACCEPTANCE.md). This section records the outcome and limitations.
+
+### Implemented
+
+- `infra/auth/compose.yaml`: pinned Keycloak `26.8.2` and PostgreSQL `18.7` by tag and digest; loopback-only Keycloak `8080`; private management `9000`; no PostgreSQL host port; `auth_edge`/internal `auth_backend` networks; healthchecks, resource limits, `no-new-privileges` and bounded logs.
+- `infra/auth/postgres/init/01-databases.sh`: separate `keycloak`, `cine_auth` and `cine_clinical` databases; `keycloak`, `cine_auth_migrator`, `cine_gateway` and `cine_clinical_owner` login roles; revoked `PUBLIC` connect/create; empty `gateway` schema owned by the migrator; DML-only runtime grants for `cine_gateway`.
+- `infra/auth/realm/cathlab-realm.json`: `cathlab` realm, `cathlab-gateway` confidential client, exact redirect/post-logout URIs, PKCE S256, audience mapper, `operator`/`admin` roles, two synthetic operators and one synthetic administrator, disabled registration, password/brute-force policy and conditional TOTP.
+- `infra/auth/scripts/init-secrets.*`: ignored local secret generation without printing values; placeholder-only environment examples.
+- `infra/auth/scripts/verify-oidc.mjs`: real-Chromium IdP probe for discovery/JWKS, client/realm settings, Authorization Code + PKCE S256, state/nonce, token claims/introspection, disabled password/implicit flows, unregistered redirect, missing PKCE, wrong client secret, SSO persistence, logout/token invalidation, post-logout sign-in requirement and brute-force lockout/reset.
+
+### Verification
+
+- Compose config validated with `--quiet`; startup succeeded. PostgreSQL was healthy before Keycloak started; Keycloak reported five consecutive healthy checks.
+- Private readiness on management port `9000` returned `HTTP/1.0 200 OK` with `"status": "UP"` and `Graceful Shutdown`/`Keycloak Initialized` both `UP`. `9000` was not published.
+- Discovery issuer was exactly `http://127.0.0.1:8080/realms/cathlab`; authorization, token, JWKS, introspection and end-session endpoints were present; PKCE S256 was advertised.
+- The live probe passed 18 checks with exit code `0`, including synthetic `operator.one` sign-in, role/audience/introspection, SSO persistence, logout and post-logout invalidation, and `operator.two` brute-force lockout/reset. Negative checks rejected direct password, implicit flow, an unregistered redirect URI, a missing PKCE challenge and a wrong client secret.
+- Database isolation was proven with live connections: `cine_gateway` connected only to `cine_auth`; `CONNECT` to `keycloak`, `cine_clinical` and `postgres` was denied; `keycloak` was denied `cine_auth`; gateway DDL was denied; DML on a migrator-created table succeeded. The `gateway` schema contained zero user tables; no session schema was invented.
+- Ordinary `down`/`up -d` preserved `cine-auth-postgres-data`; Keycloak logged `Realm 'cathlab' already exists. Import skipped`; users, roles and the audience mapper survived and the probe passed again.
+- Secret scan: 11 generated secret names against 175 tracked and 9 untracked non-ignored text files plus both container logs produced **0 hits**. `.gitignore` covers `infra/auth/secrets/`; no values were printed.
+- Resource observation: Keycloak ~616.9 MiB/1.5 GiB (40.17%), PostgreSQL ~74.83 MiB/1 GiB (7.31%); the local Docker allocation was 12 CPUs/~7.9 GB. These are local observations, not production sizing.
+
+### Regression and frozen resources
+
+- Node: **44 passed**, exit `0`. Python: **13 passed**, exit `0`. Browser: **140 passed**, exit `0`, default one worker.
+- Original ZIP SHA-256 `68C2C43DDA1644FDE55E4AA8FB9EF6D47B15AEF4025EA44EBB3FBAFEECF43387`; PDF SHA-256 `ED6A87D0A4353FEBA6ED5FD3E1602CB28ADB76AFCBF312A057CCA4932C2B4981`; both match M0.
+- Frozen package diff empty; `validate_static()` returned zero errors without writing a report; `git diff --check` exit `0`.
+- `/demo-config` remains fixture-compatible (`sign_in_url: null`); live mode still returns the documented 503; the port-8765 geometric prototype was untouched.
+
+### Limitations and next gates
+
+M1 is not gateway authentication or clinical authorization. It does not provide session tables, the opaque `session` cookie, CSRF, idle/absolute expiry, `/me`, authenticated bootstrap, revalidation/back-channel logout, proxy byte fidelity, direct-backend denial or production TLS/HA/audit. Keycloak runs `start-dev` over loopback HTTP with `sslRequired=none`; PostgreSQL uses local-container `trust` for socket/loopback and SCRAM for cross-container TCP, with TLS off. TOTP is configured but not enrolled. The sign-in URL validator still accepts an absolute HTTPS URL and cannot distinguish a gateway login URL from an IdP authorization URL; M2/M4 must enforce the gateway origin. Polling/playback/auto-refresh must not extend the idle timeout; M2 must implement that rule. Gateway CSRF/auth failures must not be reported as `AUTHZ.NOT_OWNER` or invent `AUTH.FORBIDDEN`.
+
+The next authorized milestone is M2 (gateway OIDC/session core), not started. Production decisions remain unresolved.
+
+### Checkpoint
+
+M1 is committed as a local checkpoint (identifier recorded in the follow-up evidence update). No remote push, gateway implementation, clinical-authorization claim or production-readiness claim is included.

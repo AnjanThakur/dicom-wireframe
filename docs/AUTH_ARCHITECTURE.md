@@ -1,6 +1,6 @@
 # Authentication and authorization architecture
 
-Status: **M0 design record — 2026-12-15**, included in local checkpoint `7f795b1c01b05bb89f5c4e76b7642bb865e50c4f`. This document records development direction; it does not implement authentication, approve production policy, or change the frozen contract. No containers, images, auth dependencies or system packages were installed in M0. The companion threat analysis is [AUTH_THREAT_MODEL.md](AUTH_THREAT_MODEL.md). Milestones and the M1 entry gate are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+Status: **M1 local infrastructure accepted — 2026-12-15.** M0 is the design record in checkpoint `7f795b1c01b05bb89f5c4e76b7642bb865e50c4f`; M1 adds the local, synthetic-only PostgreSQL and Keycloak stack documented in [AUTH_M1_ACCEPTANCE.md](AUTH_M1_ACCEPTANCE.md). It does **not** implement the gateway, OIDC callback/session handling, frontend authentication, clinical authorization, production TLS or a production deployment. This document records development direction and does not approve production policy or change the frozen contract. The companion threat analysis is [AUTH_THREAT_MODEL.md](AUTH_THREAT_MODEL.md). Milestones are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
 The approved decisions below are engineering choices for future development, not institutional production policy. Production identity provider, TLS, audit retention, operational ownership and real-backend identity propagation remain unresolved (see §13 and §15).
 
@@ -27,8 +27,8 @@ Out of scope unless separately approved:
 | ID | Development decision | Consequence |
 |---|---|---|
 | AUTH-D01 | A separate FastAPI gateway/BFF sits in front of the clinical backend. | Auth, sessions, CSRF, bootstrap config, rate limits and proxy behavior have one owner. The clinical backend remains authoritative for case ownership and clinical meaning. |
-| AUTH-D02 | OIDC is provider-agnostic. Keycloak is only a **proposed** self-hosted development IdP. | Discovery, issuer, client credentials, claim mapping and endpoints are configuration, not hard-coded Keycloak behavior. External IdP availability is still unconfirmed. |
-| AUTH-D03 | PostgreSQL is used for the session store and auth data, with isolated databases and least-privilege accounts. | Gateway, clinical backend, Keycloak and migration jobs do not share a database role. Gateway cannot read clinical tables. |
+| AUTH-D02 | OIDC is provider-agnostic. Keycloak `26.8.2` is the **local M1 development IdP** and remains replaceable. | Discovery, issuer, client credentials, claim mapping and endpoints are configuration, not hard-coded Keycloak behavior. Production IdP availability and policy are still unconfirmed. |
+| AUTH-D03 | PostgreSQL is used for the session store and auth data, with isolated databases and least-privilege accounts. | M1 creates the databases, roles and empty `gateway` schema. Gateway, clinical backend, Keycloak and migration jobs do not share a database role; gateway cannot read clinical tables. Session tables are M2. |
 | AUTH-D04 | `/api/v1/me` is gateway-owned in authenticated mode and keeps the frozen `{user_id, display_name, roles}` schema. | No added fields, no client-supplied identity, no backend-specific response shape. |
 | AUTH-D05 | Existing roles are `operator` and `admin`; no new admin privilege is invented. | Role names are filtered/validated. `admin` does not automatically see other operators' cases or gain an admin UI. Any future admin capability requires explicit owner/backend approval. |
 | AUTH-D06 | Idle timeout is 15 minutes and absolute timeout is 8 hours, configurable. | Both are server-enforced; the cookie is a session cookie. Config changes require a reviewed deployment change, not a client override. |
@@ -54,7 +54,7 @@ Browser (same-origin workstation)
   |  HTTPS, session cookie, CSRF header
   v
 FastAPI gateway / BFF  ──────────────►  OIDC IdP
-  |  auth/session DB (PostgreSQL)         (Keycloak proposed for dev)
+  |  auth/session DB (PostgreSQL)         (Keycloak local dev IdP)
   |  bootstrap, /me, /auth/*, /ops/health
   |
   |  private network + mTLS and/or signed assertion
@@ -89,7 +89,7 @@ The current `cine.py` same-origin check covers only the frontend listener. It do
 | `/ops/health` | Gateway/ops | Outside `/api/v1`; private/ops-only; no clinical data. |
 | `/` and static assets | Gateway or frontend serving layer | HTML navigation may redirect to the IdP; assets stay same-origin. |
 
-Proposed paths are implementation choices, not frozen contract additions. M1 may adjust them if the owner approves, but they must remain outside `/api/v1`.
+Proposed paths are implementation choices, not frozen contract additions. M1 did not add gateway routes; M2 may adjust the paths with owner approval, but they must remain outside `/api/v1`.
 
 ### 4.2 Status and error behavior
 
@@ -118,8 +118,8 @@ The frozen response is:
 
 ### 5.1 Authorization Code flow with PKCE
 
-1. An unauthenticated HTML navigation reaches the gateway. The gateway creates a one-time login transaction: random `state`, `nonce`, PKCE verifier/challenge, allowlisted return path and expiry (10 minutes).
-2. The browser is redirected to the IdP authorization endpoint with `response_type=code`, `client_id`, exact `redirect_uri`, `scope=openid profile`, `state`, `nonce`, `code_challenge` and `code_challenge_method=S256`.
+1. Sign-in starts at the **gateway login endpoint** (for example `/auth/login`), not directly at the IdP. The gateway creates a one-time login transaction: random `state`, `nonce`, PKCE verifier/challenge, allowlisted return path and expiry (10 minutes). Bootstrap's `sign_in_url` points here.
+2. Only after creating that transaction does the gateway redirect the browser to the IdP authorization endpoint with `response_type=code`, `client_id`, exact `redirect_uri`, `scope=openid profile`, `state`, `nonce`, `code_challenge` and `code_challenge_method=S256`.
 3. The transaction is bound to the browser with a short-lived `HttpOnly; Secure; SameSite=Lax` state cookie scoped to the auth path. It is single-use and deleted on callback.
 4. The callback validates the state cookie/transaction, consumes it, checks expiry and exchanges the code server-side. The client authenticates with `private_key_jwt` where supported; a client secret is acceptable only in the isolated local development stack.
 5. The ID token is validated before any session is created: signature via JWKS, exact issuer, audience/authorized party, `exp`/`iat`/`nbf` with bounded clock skew, `nonce`, and subject presence. `alg: none`, unknown keys and algorithm substitution are rejected.
@@ -152,7 +152,8 @@ The session ID is rotated at login and on privilege/auth-context change. Session
 
 ### 5.4 Timeouts and revocation
 
-- Idle timeout: 15 minutes since last accepted request, with `last_seen_at` write coalescing (for example, at most once per minute).
+- Idle timeout: 15 minutes since the last operator-initiated action, with `last_seen_at` write coalescing (for example, at most once per minute).
+- Polling, playback/frame fetches, automatic refresh, prefetch and background retries **must not extend** the idle timeout. Only an explicit operator action (navigation, selection, job submission, logout or another deliberate clinical interaction) refreshes `last_seen_at`. A page left open on auto-refresh must still expire.
 - Absolute timeout: 8 hours since authentication, regardless of activity.
 - Both are server-enforced and configurable. Client-side timers are advisory only.
 - IdP revalidation runs at least once every 5 minutes (configurable) and on demand for sensitive actions. It uses refresh-token exchange plus token validation, or introspection when refresh is unavailable. **UserInfo is not sufficient proof of revocation or role change.**
@@ -176,7 +177,7 @@ Recommended default:
 - Assertion verification failure is a gateway/backend infrastructure failure (503/502), not a user 401 that could cause a redirect loop.
 - Case ownership remains a backend decision using the asserted subject. The gateway does not add case IDs to the assertion or bypass backend checks.
 
-Key rotation, clock synchronization, replay-cache storage (shared across gateway instances if assertions can reach multiple backends) and mTLS certificate lifecycle are M1/M3 design outputs.
+Key rotation, clock synchronization, replay-cache storage (shared across gateway instances if assertions can reach multiple backends) and mTLS certificate lifecycle are M2/M3 design outputs.
 
 ## 7. Bootstrap configuration
 
@@ -189,9 +190,11 @@ In authenticated mode the gateway serves same-origin, `Cache-Control: no-store` 
 
 Rules:
 
-- The sign-in URL must be an absolute HTTPS URL whose origin matches the configured IdP; it is never accepted from the clinical backend, a query parameter or operator input.
+- The sign-in URL must point to the **gateway login endpoint**, either a same-origin absolute path (for example `/auth/login`) or an absolute HTTPS URL on the configured gateway origin. It must **not** be the IdP authorization endpoint; the gateway must establish state/nonce/PKCE before redirecting to the IdP. It is never accepted from the clinical backend, a query parameter or operator input.
+- The current `cine.py` validator accepts a same-origin path or an absolute HTTPS URL. Deployment validation must use the gateway origin and reject an IdP authorization URL; the M1 stack does not change this source validator.
 - No tokens, session IDs, client secrets or backend credentials are returned.
 - In fixture/synthetic mode, bootstrap may report `synthetic_mock: true` and `sign_in_url: null`; auth cannot be exercised in that mode. The current fixture intentionally does this.
+- The existing `/demo-config` endpoint is preserved in M1. Authenticated mode must be supplied by the gateway bootstrap or explicitly adapted in M2/M4; it is not silently replaced by the local Keycloak URL.
 - `/bootstrap` is not a clinical API and does not expose case data.
 - The login page may use bootstrap/IdP availability to show infrastructure status; authenticated clinical status remains behind `/api/v1`.
 
@@ -207,7 +210,7 @@ Rules:
 | IdP unavailable at revalidation | 503; do not extend session | Fail closed until revalidation succeeds. |
 | Backend/assertion verification failure | 503/502, no anonymous fallback | Infrastructure message; no redirect loop. |
 | Backend 403 | Pass through `AUTHZ.NOT_OWNER` and message | Hide the inaccessible case; preserve exact copy. |
-| CSRF/origin failure | 403, no state change | Reject the action; log the event without tokens. |
+| CSRF/origin failure | 403, no state change, non-clinical error | Reject the action; log the event without tokens. This is a gateway authorization failure, **not** clinical case ownership and must not use `AUTHZ.NOT_OWNER`; the exact contract-compatible code remains open in CI-35. |
 | Malformed/replayed callback | Safe error page; no session | No token details in the page or logs. |
 | GET logout | 405 | No state change. |
 | Request too large | 413 early or streamed limit | Show contract remediation; do not buffer unbounded input. |
@@ -215,6 +218,8 @@ Rules:
 | Unknown auth error | Fail closed | No fallback to unauthenticated clinical access. |
 
 Fail-closed means no request proceeds on unverified identity. It does not mean returning 401 for every outage; 503 is used when the identity/session subsystem is unavailable so the browser does not enter an infinite sign-in redirect.
+
+Gateway-generated authorization/CSRF failures are **not clinical case-ownership failures**. Do not return `AUTHZ.NOT_OWNER` merely because a session, origin check or CSRF check failed, and do not invent `AUTH.FORBIDDEN` or another unapproved code/field. Use only a contract-documented HTTP-level envelope; the CSRF/gateway error code remains an owner decision in CI-35. Backend-originated `AUTHZ.NOT_OWNER` keeps its clinical meaning and message.
 
 ## 9. Timeout and outcome budget
 
@@ -285,7 +290,7 @@ The gateway is a transparent byte path for clinical payloads, not a re-serialize
 | `web/cine.js` `authenticationRequired`/`recover` | Redirects on 401 in some paths. | Preserve case URL; handle health polling and background failures; avoid redirect loops on 503. |
 | `web/cine.js` health polling | `backgroundFailure` does not call auth recovery on 401. | Treat authenticated `/api/v1/health` 401 like other protected views; show infra state separately. |
 | `web/api-client.mjs` | `credentials: 'same-origin'`, `redirect: 'error'`, 15 s timeout. | Keep API redirects as JSON 401/403; add CSRF header for mutations; preserve no-auto-replay. |
-| `apps/cathlab_demo/cine.py` | Fixture forces `sign_in_url=None`; same-origin check covers the frontend listener only. | Gateway owns authenticated bootstrap; do not treat the listener check as auth. |
+| `apps/cathlab_demo/cine.py` | `/demo-config` returns `sign_in_url` and `synthetic_mock`; fixture forces `sign_in_url=None`; same-origin check covers the frontend listener only. | Preserve or explicitly adapt `/demo-config`; authenticated bootstrap comes from the gateway and `sign_in_url` must enter the gateway login endpoint before the IdP. Do not treat the listener check as auth. |
 | `cine_package/api/openapi.yaml` | Cookie `session`; `/me` schema; 401/403 responses; no auth endpoints. | Proxy/gateway supplies auth outside `/api/v1`; no contract edit. |
 
 ## 14. Testing strategy
@@ -305,7 +310,7 @@ Unit-only or mock-only evidence cannot close an auth requirement. Browser accept
 
 ## 15. Open production decisions and external blockers
 
-1. **IdP availability/product:** Keycloak is only a proposed development option. Production IdP, tenant, discovery URL, client registration, MFA policy and account lifecycle are unconfirmed.
+1. **IdP availability/product:** Keycloak `26.8.2` is the local M1 development IdP and remains replaceable. Production IdP, tenant, discovery URL, client registration, MFA policy and account lifecycle are unconfirmed.
 2. **TLS/hostnames/reverse proxy:** public origins, certificate authority, HSTS, redirect policy and whether a CDN/WAF terminates TLS are undecided.
 3. **Backend trust:** mTLS vs signed assertion, key distribution/rotation, replay cache sharing and network-policy ownership require backend/security agreement.
 4. **Real-backend identity propagation:** the clinical backend must accept the assertion and enforce case ownership; the current mock does not prove this.
@@ -313,70 +318,71 @@ Unit-only or mock-only evidence cannot close an auth requirement. Browser accept
 6. **Audit retention/access:** retention period, storage, access control and regulatory expectations are unresolved.
 7. **Operational ownership:** who runs the IdP, DB, certificates, on-call and incident response is unresolved.
 8. **Timeout/job guarantees:** backend operation durations, upload/report sizes, compression behavior and async job boundaries need confirmation. A 20 s gateway timeout is explicitly rejected against the current 15 s client.
-9. **Dependency compatibility:** the M0 pip dry-run resolved Authlib 1.9.11, cryptography 51.0.1, psycopg/psycopg-binary 3.3.10, itsdangerous 2.2.0, pydantic-settings 2.16.4, httpx 0.29.0, pytest 9.2.0, pytest-asyncio 1.5.0, respx 0.23.1, freezegun 1.5.5 and pip-audit 2.10.1 on Python 3.14.2, with `pip check` clean. This is **not** proof of runtime compatibility. M1/M2 must install into an isolated environment, run the existing suites, run security audits and record any incompatibility; no upgrades were performed in M0.
-10. **Docker/Compose/PostgreSQL:** Docker Desktop, Compose and `psql` are absent on the current workstation. Java 25 is present but does not substitute for the missing container stack or an approved native Keycloak/PostgreSQL installation.
+9. **Dependency compatibility:** the M0 pip dry-run resolved Authlib 1.9.11, cryptography 51.0.1, psycopg/psycopg-binary 3.3.10, itsdangerous 2.2.0, pydantic-settings 2.16.4, httpx 0.29.0, pytest 9.2.0, pytest-asyncio 1.5.0, respx 0.23.1, freezegun 1.5.5 and pip-audit 2.10.1 on Python 3.14.2, with `pip check` clean. This is **not** proof of runtime compatibility. M2/M6 must install into an isolated environment, run the existing suites, run security audits and record any incompatibility; no upgrades were performed in M0/M1.
+10. **Docker/Compose/PostgreSQL:** the local workstation now runs Docker Desktop with Compose, Linux containers and the M1 PostgreSQL/Keycloak stack. Production hosting, persistent storage, backups, TLS and operational ownership are still unresolved; the local Docker environment is not a production platform.
 
-## 16. M1 readiness summary
+## 16. M1 local infrastructure status
 
-Design status: **ready for owner review.** Implementation status: **not started.**
+Status: **accepted for local, synthetic development only — 2026-12-15.** The evidence record is [AUTH_M1_ACCEPTANCE.md](AUTH_M1_ACCEPTANCE.md).
 
-M1 cannot start until:
+Implemented and verified in M1:
 
-- the owner approves M1 scope and the development decisions in §2;
-- Docker Desktop + Compose (or an approved native equivalent) are installed and the checks in §17 pass;
-- an IdP is available for development (local Keycloak is only a proposal);
-- the backend trust mechanism and identity assertion are accepted by the backend owner;
-- TLS/hostname and operational ownership are assigned for the development environment;
-- the auth test-upstream scope and synthetic-data policy are confirmed.
+- Docker Compose stack with pinned Keycloak `26.8.2` and PostgreSQL `18.7` images and resolved digests.
+- PostgreSQL databases, owners and least-privilege roles: `keycloak`, `cine_auth`, `cine_clinical`; empty `gateway` schema owned by `cine_auth_migrator`; DML-only runtime grants for `cine_gateway`; no host port.
+- Keycloak `cathlab` development realm, confidential `cathlab-gateway` client, Authorization Code + PKCE S256, exact redirect/post-logout URIs, audience mapper, `operator`/`admin` roles, two synthetic operators and one synthetic administrator, disabled registration, password/brute-force policy and conditional TOTP.
+- Private management readiness on port `9000`, exact discovery issuer `http://127.0.0.1:8080/realms/cathlab`, and loopback-only Keycloak exposure on `8080`.
+- A real-browser IdP probe covering sign-in, token validation, introspection, SSO persistence, logout, post-logout invalidation, brute-force lockout/reset and negative flow settings.
+- Ordinary `down`/`up` persistence on the named volume, with realm import skipped when the realm exists.
+- Secret generation into ignored files, placeholder-only examples, and a scan showing no generated secret values in tracked/untracked text files or container logs.
 
-The full suite is green at M0: 140 browser, 44 Node, 13 Python (197 total), with the frozen package unchanged. Passing M0 does not authorize M1 or any clinical deployment.
+**Scope correction recorded:** M1 is infrastructure only, as authorized. The earlier plan's gateway skeleton and gateway-owned session/cookie proof are deferred to M2. The M1 browser probe proves the IdP flow and the local callback capture, not a gateway session. No gateway, OIDC callback/session handler, cookie/CSRF implementation, clinical proxy, identity assertion, frontend authentication or clinical authorization is present.
 
-## 17. M1 prerequisite checks (run only after approval)
+Not implemented or not proven: server-side session rows, opaque `session` cookie attributes, idle 15-minute/absolute 8-hour enforcement, multiple-session revocation, revalidation/back-channel logout, gateway fail-closed 503 behavior, `/me`, authenticated bootstrap, direct-backend denial, proxy byte fidelity/timeouts, production TLS/HA/audit/operations. Those remain M2–M7 and production decisions.
 
-These commands are checks, not actions to run in M0. Do not pull images or install software before the M1 approval.
+The existing clinical baseline remains green: 140 browser, 44 Node and 13 Python checks (197 total). Passing M1 does not authorize M2, a real backend or clinical deployment.
 
-Proposed development ports (bind loopback only unless an approved reverse proxy terminates TLS):
+## 17. Local environment and verification checks
+
+Development ports after M1 (bind loopback only unless an approved reverse proxy terminates TLS):
 
 | Port | Purpose | Exposure |
 |---:|---|---|
-| 8080 | Proposed Keycloak HTTP (development only) | `127.0.0.1` only |
-| 8443 | Proposed gateway HTTPS | `127.0.0.1` for local review; public only through approved TLS/proxy |
-| 5432 | PostgreSQL | Loopback/private service network only |
+| 8080 | Keycloak HTTP (development only) | `127.0.0.1` only |
+| 8443 | Reserved for the future gateway; currently unused | Loopback; not part of M1 |
+| 5432 | PostgreSQL | Private `auth_backend` network only; **no host port** |
 | 8766 | Existing fixture/test application | Loopback only; already used by browser tests |
 | 8765 | Separate geometric prototype | Leave untouched; not part of auth work |
-| 9000 | Keycloak management (if enabled) | Private ops network only; do not expose publicly |
+| 9000 | Keycloak management/readiness | Private container interface; **not published** |
 
-Planning minimums, not measured guarantees: allocate **4 CPUs / 8 GB RAM / 20 GB free disk** to Docker Desktop; budget roughly 1.5 GB for Keycloak, 1 GB for PostgreSQL and 0.5 GB for the gateway, leaving headroom for the browser/test stack. Confirm actual use with `docker stats --no-stream` after M1 starts. If the host cannot sustain these limits, stop and request an approved environment rather than reducing isolation.
+Measured local allocation: Docker reported 12 CPUs and 7,940,620,288 bytes (~7.9 GB); D: had ~257.6 GB free and C: ~4.9 GB free. M1 observed Keycloak at ~617 MiB / 1.5 GiB limit and PostgreSQL at ~75 MiB / 1 GiB limit. These are local observations, not production capacity guarantees.
 
 ```powershell
 # Tool presence and versions
-Get-Command docker, docker-compose -ErrorAction SilentlyContinue
 docker version --format '{{.Server.Version}}'
 docker compose version
-docker context ls
-
-# Docker Desktop resources (recommend >= 4 CPUs, >= 8 GB allocated, >= 20 GB free)
 docker info --format '{{.NCPU}} CPUs / {{.MemTotal}} bytes'
-Get-PSDrive D | Select-Object Used,Free
-Get-CimInstance Win32_ComputerSystem | Select-Object HypervisorPresent
-wsl --status
-wsl --version
 
-# Target ports must be free before compose starts (except the fixture app if intentionally running)
+# Target ports must be free before compose starts
 Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
-  Where-Object LocalPort -in 8080,8443,5432,8765,8766 |
+  Where-Object LocalPort -in 8080,8443,5432,8765,8766,9000 |
   Select-Object LocalAddress,LocalPort,OwningProcess
 
-# After the approved compose stack is running:
-docker info
+# Start and inspect the local stack
 docker compose -f infra/auth/compose.yaml config --quiet
+docker compose -f infra/auth/compose.yaml up -d
 docker compose -f infra/auth/compose.yaml ps
 docker stats --no-stream
-Invoke-RestMethod http://127.0.0.1:8080/health/ready          # Keycloak dev only
+
+# Readiness must come from the private management port, not 8080
+docker exec cine-auth-keycloak bash -c "exec 3<>/dev/tcp/127.0.0.1/9000; printf 'GET /health/ready HTTP/1.0\r\n\r\n' >&3; cat <&3"
+
+# PostgreSQL is private; inspect it from inside the container
 docker compose -f infra/auth/compose.yaml exec -T postgres `
-  pg_isready -U cine_gateway -d cine_auth
-Invoke-RestMethod https://127.0.0.1:8443/ops/health           # ops-only, no clinical data
-Invoke-RestMethod https://<idp-host>/.well-known/openid-configuration
+  pg_isready -U postgres -d postgres
+
+# OIDC discovery and the synthetic IdP probe
+Invoke-RestMethod http://127.0.0.1:8080/realms/cathlab/.well-known/openid-configuration
+node infra/auth/scripts/verify-oidc.mjs
 ```
 
-Expected: Docker server reachable, Compose v2, at least 4 CPUs/8 GB allocated, target ports free, Compose config valid, Keycloak `UP`, PostgreSQL `accepting connections`, gateway `/ops/health` healthy, and OIDC discovery over HTTPS with issuer/auth/token/JWKS/introspection/end-session endpoints. If any check fails, stop; do not work around missing prerequisites with an unauthenticated fallback.
+Expected: Compose config valid; PostgreSQL healthy and `accepting connections`; Keycloak healthy; private readiness returns `HTTP/1.0 200 OK` with `"status": "UP"`; discovery issuer is exactly `http://127.0.0.1:8080/realms/cathlab`; the IdP probe exits `0`. `8443` is intentionally unused until the gateway exists, and there is no M1 `/ops/health` endpoint. If a prerequisite fails, stop; do not work around it with an unauthenticated fallback.

@@ -6,3 +6,6 @@ test-results/
 playwright-report/
 .env
 tmp/
+
+# Local authentication infrastructure secrets (never commit)
+infra/auth/secrets/
