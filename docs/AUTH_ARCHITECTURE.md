@@ -335,6 +335,19 @@ The full suite is green at M0: 140 browser, 44 Node, 13 Python (197 total), with
 
 These commands are checks, not actions to run in M0. Do not pull images or install software before the M1 approval.
 
+Proposed development ports (bind loopback only unless an approved reverse proxy terminates TLS):
+
+| Port | Purpose | Exposure |
+|---:|---|---|
+| 8080 | Proposed Keycloak HTTP (development only) | `127.0.0.1` only |
+| 8443 | Proposed gateway HTTPS | `127.0.0.1` for local review; public only through approved TLS/proxy |
+| 5432 | PostgreSQL | Loopback/private service network only |
+| 8766 | Existing fixture/test application | Loopback only; already used by browser tests |
+| 8765 | Separate geometric prototype | Leave untouched; not part of auth work |
+| 9000 | Keycloak management (if enabled) | Private ops network only; do not expose publicly |
+
+Planning minimums, not measured guarantees: allocate **4 CPUs / 8 GB RAM / 20 GB free disk** to Docker Desktop; budget roughly 1.5 GB for Keycloak, 1 GB for PostgreSQL and 0.5 GB for the gateway, leaving headroom for the browser/test stack. Confirm actual use with `docker stats --no-stream` after M1 starts. If the host cannot sustain these limits, stop and request an approved environment rather than reducing isolation.
+
 ```powershell
 # Tool presence and versions
 Get-Command docker, docker-compose -ErrorAction SilentlyContinue
