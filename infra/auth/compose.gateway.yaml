@@ -47,6 +47,7 @@ services:
     image: cine-auth-gateway-test:m2
     profiles: [test]
     env_file: [./secrets/test.env]
+    volumes: ["../../apps/cathlab_demo/cine_package:/frozen:ro"]
     networks: [auth_backend]
     read_only: true
     tmpfs: ["/tmp:size=32m,noexec,nosuid"]

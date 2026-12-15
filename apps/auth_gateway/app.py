@@ -1,4 +1,4 @@
-"""M2 authentication boundary only. No clinical proxy or clinical application assets."""
+"""M2 identity/session core; M3 clinical byte routing uses an outer ASGI boundary."""
 import json
 import logging
 import secrets
@@ -12,6 +12,7 @@ from .config import Settings
 from .security import opaque, digest, valid_opaque, return_target
 from .store import Store
 from .oidc import OIDC, InvalidIdentity, ProviderUnavailable
+from .proxy import ClinicalProxy, ClinicalProxyMiddleware
 
 log = logging.getLogger("cine.auth")
 # Libraries must not emit URLs, callback parameters, tokens or provider bodies.
@@ -100,17 +101,17 @@ def create_app(settings=None, *, clock=time.time):
             raise SessionExpired()
         return row
 
-    def csrf(request, row):
+    def csrf(request, row, *, require_json=True):
         value = request.headers.get("X-CSRF-Token", "")
         if (request.headers.get("origin") != s.public_origin
             or request.headers.get("sec-fetch-site", "same-origin") != "same-origin"
-            or request.headers.get("content-type", "").split(";",1)[0].lower() != "application/json"
+            or (require_json and request.headers.get("content-type", "").split(";",1)[0].lower() != "application/json")
             or not valid_opaque(value) or not secrets.compare_digest(digest(value), row["csrf_hash"])):
             raise Denied(403)
 
     @app.get("/")
     async def index():
-        return HTMLResponse('<!doctype html><html lang="en"><title>CathLab authentication</title><h1>CathLab authentication gateway</h1><p>Synthetic M2 verification only. Clinical workspace integration is pending.</p><a href="/auth/login">Sign in</a></html>')
+        return HTMLResponse('<!doctype html><html lang="en"><title>CathLab authentication</title><h1>CathLab authentication gateway</h1><p>Synthetic authentication and API verification only. Clinical workspace integration is pending.</p><a href="/auth/login">Sign in</a></html>')
 
     @app.get("/auth/login")
     async def login(request: Request):
@@ -202,10 +203,7 @@ def create_app(settings=None, *, clock=time.time):
         response.delete_cookie("session", path="/", secure=True, httponly=True, samesite="lax")
         return response
 
-    # Explicitly unavailable until M3: never expose clinical data through M2.
-    @app.api_route("/api/v1/{path:path}", methods=["GET","POST","PUT","PATCH","DELETE"])
-    async def deferred(request: Request, path: str):
-        await session(request)
-        return JSONResponse({"detail":"Not implemented."}, status_code=404)
-
+    engine=ClinicalProxy(s,session,csrf,SessionExpired,Denied)
+    app.state.clinical_proxy=engine
+    app.add_middleware(ClinicalProxyMiddleware,engine=engine)
     return app

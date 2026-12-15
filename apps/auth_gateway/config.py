@@ -28,6 +28,16 @@ class Settings:
     idle_seconds: int = 900
     absolute_seconds: int = 28800
     transaction_seconds: int = 600
+    upstream_origin: str = ""
+    synthetic_upstream: bool = False
+    assertion_key_file: str = ""
+    spool_directory: str = "/tmp"
+    proxy_deadline: float = 12
+    proxy_max_requests: int = 8
+    proxy_max_uploads: int = 2
+    proxy_json_limit: int = 1024*1024
+    proxy_upload_limit: int = 500_000_000+1024*1024
+    proxy_response_limit: int = 128*1024*1024
 
     def __post_init__(self):
         if origin(self.public_origin) != self.public_origin:
@@ -50,6 +60,22 @@ class Settings:
             raise ValueError("Missing required configuration")
         if self.role_token not in {"id_token", "access_token"}:
             raise ValueError("Invalid role token source")
+        if self.synthetic_upstream and not self.development:
+            raise ValueError("Synthetic upstream is forbidden in production")
+        if self.upstream_origin:
+            if not self.development or not self.synthetic_upstream:
+                raise ValueError("Only the explicitly synthetic development trust profile is implemented")
+            if origin(self.upstream_origin) != self.upstream_origin:
+                raise ValueError("Invalid upstream origin")
+            p=urlsplit(self.upstream_origin)
+            if p.hostname not in {"127.0.0.1","localhost","::1","synthetic-clinical"} or p.port == 0:
+                raise ValueError("Unapproved synthetic upstream host")
+            if not self.assertion_key_file:
+                raise ValueError("Dedicated assertion signing key required")
+        if not (0 < self.proxy_deadline <= 12 and 1 <= self.proxy_max_uploads <= self.proxy_max_requests <= 16
+                and 0 < self.proxy_json_limit <= 4*1024*1024 and 0 < self.proxy_upload_limit <= 501_048_576
+                and 0 < self.proxy_response_limit <= 256*1024*1024):
+            raise ValueError("Invalid bounded proxy configuration")
         Fernet(self.sealing_key.encode())
         if not self.development and conninfo_to_dict(self.database_url).get("sslmode") != "verify-full":
             raise ValueError("Production database requires verify-full TLS")
@@ -59,6 +85,16 @@ class Settings:
     @classmethod
     def from_environment(cls):
         return cls(
+            proxy_deadline=float(os.environ.get("CLINICAL_DEADLINE_SECONDS", "12")),
+            proxy_max_requests=int(os.environ.get("CLINICAL_MAX_REQUESTS", "8")),
+            proxy_max_uploads=int(os.environ.get("CLINICAL_MAX_UPLOADS", "2")),
+            proxy_json_limit=int(os.environ.get("CLINICAL_JSON_LIMIT", "1048576")),
+            proxy_upload_limit=int(os.environ.get("CLINICAL_UPLOAD_LIMIT", "501048576")),
+            proxy_response_limit=int(os.environ.get("CLINICAL_RESPONSE_LIMIT", "134217728")),
+            upstream_origin=os.environ.get("CLINICAL_UPSTREAM_ORIGIN", ""),
+            synthetic_upstream=os.environ.get("CLINICAL_SYNTHETIC_UPSTREAM", "false")=="true",
+            assertion_key_file=os.environ.get("CLINICAL_ASSERTION_KEY_FILE", ""),
+            spool_directory=os.environ.get("CLINICAL_SPOOL_DIRECTORY", "/tmp"),
             public_origin=os.environ["GATEWAY_PUBLIC_ORIGIN"], issuer=os.environ["OIDC_ISSUER"],
             client_id=os.environ["OIDC_CLIENT_ID"], client_secret=os.environ["OIDC_CLIENT_SECRET"],
             database_url=os.environ["GATEWAY_DATABASE_URL"], sealing_key=os.environ["GATEWAY_SEALING_KEY"],

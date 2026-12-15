@@ -11,7 +11,7 @@ CMD ["python", "-m", "apps.auth_gateway"]
 FROM runtime AS test
 USER root
 COPY apps/auth_gateway/requirements-test.lock /tmp/requirements-test.lock
-COPY apps/auth_gateway/tests /workspace/apps/auth_gateway/tests
 RUN pip install --no-cache-dir -r /tmp/requirements-test.lock
+COPY apps/auth_gateway/tests /workspace/apps/auth_gateway/tests
 USER 10001:10001
 CMD ["python", "-m", "pytest", "--assert=plain", "--tb=short", "-q", "-p", "no:cacheprovider", "apps/auth_gateway/tests"]

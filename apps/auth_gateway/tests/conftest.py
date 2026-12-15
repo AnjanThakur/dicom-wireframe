@@ -6,6 +6,8 @@ import asyncio
 import hashlib
 import os
 import socket
+import ssl
+import ipaddress
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -144,6 +146,7 @@ class FakeOIDC:
             if mode == "old_auth_time": c["auth_time"]=now-28801
             if mode == "azp": c["azp"]="wrong"
             if mode == "multiple_audience": c["aud"]=["synthetic-client","another"]
+            if mode == "access_issuer": ac["iss"]="https://wrong-issuer.invalid"
             if mode == "access_subject": ac["sub"]="someone-else"
             if mode == "access_audience": ac["aud"]="wrong"
             if mode == "access_expired": ac["exp"]=now-100
@@ -175,7 +178,15 @@ def tls(tmp_path_factory):
     key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
     name=x509.Name([x509.NameAttribute(NameOID.COMMON_NAME,"synthetic-test")])
     cert=(x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
-          .serial_number(x509.random_serial_number()).not_valid_before(datetime.now(timezone.utc)-timedelta(minutes=1))
+          .serial_number(x509.random_serial_number())
+          .add_extension(x509.BasicConstraints(ca=True,path_length=0),critical=True)
+          .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]),critical=False)
+          .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()),critical=False)
+          .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(key.public_key()),critical=False)
+          .add_extension(x509.KeyUsage(digital_signature=True,content_commitment=False,key_encipherment=True,
+                         data_encipherment=False,key_agreement=False,key_cert_sign=True,crl_sign=True,
+                         encipher_only=False,decipher_only=False),critical=True)
+          .not_valid_before(datetime.now(timezone.utc)-timedelta(minutes=1))
           .not_valid_after(datetime.now(timezone.utc)+timedelta(days=1))
           .sign(key,hashes.SHA256()))
     c,k=path/"cert.pem",path/"key.pem"
@@ -210,7 +221,7 @@ class Harness:
         self.client=self.new_client(); self.client.cookies.update(cookies)
 
     def new_client(self):
-        return httpx.Client(base_url=self.settings.public_origin,verify=False,follow_redirects=False,trust_env=False,timeout=8)
+        return httpx.Client(base_url=self.settings.public_origin,verify=ssl.create_default_context(cafile=str(self.tls[0])),follow_redirects=False,trust_env=False,timeout=8)
 
     def begin(self,client=None,target="/"):
         client=client or self.client
