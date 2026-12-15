@@ -196,9 +196,15 @@ test('session expiry during playback clears the workspace and stops new frame re
   const m = await setup(page);
   m.cases.A.series[0].fps = 10;
   await m.open();
-  await page.route('**/frames/21', route => route.fulfill({ status: 401, json: {
-    error: { code: 'AUTH.SESSION_EXPIRED', message: 'Cine session expired.' },
-  } }));
+  // M4 handles prefetch 401 globally too. Hold it until playback starts so this
+  // retained scenario still exercises expiry DURING playback rather than setup.
+  const expiry = deferred();
+  await page.route('**/frames/21', async route => {
+    await expiry.promise;
+    await route.fulfill({ status: 401, json: {
+      error: { code: 'AUTH.SESSION_EXPIRED', message: 'Cine session expired.' },
+    } });
+  });
   let frameRequests = 0;
   page.on('request', req => { if (req.url().includes('/frames/')) frameRequests++; });
   await scrub(page, 20);
@@ -206,6 +212,7 @@ test('session expiry during playback clears the workspace and stops new frame re
   await expect(page.locator('#case-workspace')).toBeVisible();
   await freezePlaybackClock(page);
   await play(page).evaluate(button => button.click());
+  expiry.resolve();
   await page.clock.runFor(126);
   await expect(page.locator('#case-workspace')).toBeHidden();
   const stoppedAt = frameRequests;

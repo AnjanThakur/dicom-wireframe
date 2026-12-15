@@ -95,8 +95,9 @@ class SyntheticUpstream:
     def record(self,row):
         series=self.read_json('series_meta.json'); series.update(case_id=row['id'],series_id=row['series'])
         job={'job_id':row['job'],'case_id':row['id'],'type':'stage_a','status':'Complete','analysis_version':1,
-             'created_at':'2026-12-09T10:00:00Z','reasons':[], 'outcome':{'status':'success'}}
-        return {'case_id':row['id'],'label':'Synthetic transport fixture','derived_status':'results_available',
+             'created_at':'2026-12-09T10:00:00Z','reasons':[], 'outcome':{'status':'success',
+                 'reason_codes':[], 'has_curve':False, 'has_residual':False, 'has_envelope':False}}
+        return {'case_id':row['id'],'label':'Synthetic transport fixture','derived_status':'extraction_complete',
                 'archived':False,'created_at':'2026-12-09T10:00:00Z','analysis_version':1,
                 'series':[series],'jobs':[job],'active_notices':[]}
 

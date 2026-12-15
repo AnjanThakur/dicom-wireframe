@@ -143,8 +143,12 @@ test('expiry during foreground frame load clears decoded and rendered content', 
   await closed(page);
 });
 test('thumbnail 401 clears the authenticated workspace', async ({ page }) => {
-  await command('fault',{path:'/frames/16',status:401});
+  // The first request is the foreground frame. Gallery thumbnail loading makes
+  // the second request; only that response is denied.
+  await command('fault',{path:'/frames/16',status:401,after:1});
+  const foreground = page.waitForResponse(r => r.url().endsWith('/frames/16') && r.status() === 200);
   await page.goto('/'); await page.locator('#sign-in').click();
+  await foreground;
   await closed(page);
 });
 test('expiry during playback stops protected requests', async ({ page }) => {
@@ -191,6 +195,7 @@ test('logout clears UI, revokes cookie and rejects replay', async ({ page, brows
 test('logout propagates to another tab without tokens or clinical data', async ({ page }) => {
   await login(page); const other=await page.context().newPage(); await other.goto('/');
   await expect(other.locator('#case-workspace')).toBeVisible();
+  await page.bringToFront();
   await page.locator('#sign-out').click(); await closed(page); await closed(other);
   expect(await page.evaluate(()=>localStorage.length+sessionStorage.length)).toBe(0); await other.close();
 });
@@ -202,14 +207,44 @@ test('Back Forward and reload cannot restore protected content after logout', as
   await expect(page.locator('#case-workspace')).toHaveCount(0);
   await page.reload(); await expect(page.locator('#sign-in')).toBeVisible();
 });
-test('delayed prior-operator extraction cannot repopulate after logout and user switch', async ({ page }) => {
-  await command('fault',{path:'/extraction',delay:0.9});
+test('blur/focus lifecycle conceals through delayed verification and clears expiry before restoration', async ({ page }) => {
+  await login(page);
+  // Headless Chromium keeps these tabs visible. Exercise native lifecycle event
+  // handlers explicitly; no product state hook or network interception is used.
+  await command('auth_fault', { path: '/api/v1/me', delay: 0.2 });
+  const verification = page.waitForResponse(r => r.url().endsWith('/bootstrap') && r.status() === 200);
+  await page.evaluate(() => { dispatchEvent(new Event('focus')); dispatchEvent(new Event('blur')); });
+  await (await verification).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(page.locator('html')).toHaveAttribute('data-session', 'pending');
+  await expect(page.locator('#case-workspace')).toBeHidden();
+  await command('advance', { seconds: 901 });
+  await page.evaluate(() => dispatchEvent(new Event('focus'))); await closed(page);
+});
+test('persisted page lifecycle clears before caching and reloads authoritative session on restore', async ({ page }) => {
+  await login(page);
+  // Playwright disables native BFCache in this headless profile. Exercise the
+  // persisted event branch explicitly and report that limit, not a native hit.
+  await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+  await closed(page);
+  await command('advance', { seconds: 901 });
+  const reloaded = page.waitForEvent('domcontentloaded');
+  await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await reloaded;
+  await expect(page.locator('#sign-in')).toBeVisible();
+  await expect(page.locator('#case-workspace')).toHaveCount(0);
+});
+for (const [kind, path] of [['extraction', '/extraction'], ['case list', '/api/v1/cases']]) test(`delayed prior-operator ${kind} cannot repopulate after logout and user switch`, async ({ page }) => {
+  await command('fault',{path,delay:0.9});
   await page.goto('/'); await page.locator('#sign-in').click();
   await expect(page.locator('#operator-identity')).toHaveText('Synthetic Operator');
   await page.locator('#sign-out').click(); await closed(page);
   await command('clear_faults'); await command('identity',{subject:'operator-B'});
   await page.locator('#sign-in').click();
-  await page.locator('#cases [data-case-id="case-B"]').click();
+  // Extraction had already selected A, so its return URL requires explicit
+  // ownership recovery. A held initial case list had no selected case URL;
+  // normal startup automatically selects B's owned case.
+  if (kind === 'extraction') await page.locator('#cases [data-case-id="case-B"]').click();
   await expect(page.locator('#series')).toHaveValue('ser-case-B');
   await page.waitForTimeout(1100); await expect(page.locator('#series')).toHaveValue('ser-case-B');
 });

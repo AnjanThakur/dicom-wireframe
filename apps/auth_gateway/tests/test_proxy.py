@@ -49,6 +49,29 @@ def create(p,client=None):
     return r.json()
 
 
+def test_m4_supplied_extraction_job_obeys_frozen_outcome_and_series_binding(p):
+    case=create(p)
+    assert case['derived_status']=='extraction_complete'
+    job=case['jobs'][0]
+    assert job['type']=='stage_a' and job['status']=='Complete'
+    assert job['outcome']=={'status':'success','reason_codes':[],
+                           'has_curve':False,'has_residual':False,'has_envelope':False}
+    assert 'series_id' not in job
+    extraction=p.client.get(f"/api/v1/cases/{case['case_id']}/extraction").json()
+    assert extraction['series_id']==case['series'][0]['series_id']
+    assert extraction['analysis_version']==case['analysis_version']
+
+
+def test_m4_supplied_frames_use_requested_index_and_reject_out_of_range(p):
+    case=create(p); series=case['series'][0]
+    path=f"/api/v1/cases/{case['case_id']}/series/{series['series_id']}/frames/"
+    for index in (0,16,86):
+        r=p.client.get(path+str(index))
+        assert r.status_code==200
+        assert r.content==(p.fixture_root/f'fixtures/oracle_spline_single/frames/frame_{index:04d}.png').read_bytes()
+    assert p.client.get(path+'87').status_code==404
+
+
 @contextmanager
 def another(p,subject='operator-B',roles=None):
     p.fake.subject=subject; p.fake.roles=roles or ['operator']

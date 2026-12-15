@@ -12,6 +12,12 @@ const pass=text=>{ checks++; console.log('PASS '+text); };
 try {
   browser=await chromium.launch({headless:true}); const context=await browser.newContext({viewport:{width:1440,height:900}});
   const page=await context.newPage(); const errors=[]; page.on('pageerror',()=>errors.push(true));
+  page.on('console', message => {
+    if (!['error','warning','warn'].includes(message.type())) return;
+    const expected = message.text().startsWith('Failed to load resource')
+      && (/\b(?:401|403)\b/.test(message.text()) || message.location().url.endsWith('/favicon.ico'));
+    if (!expected) errors.push(true); // never log potentially sensitive console text
+  });
   await page.goto(origin+'/'); await page.locator('#sign-in').waitFor({state:'visible'});
   assert.equal(new URL(page.url()).pathname,'/'); pass('anonymous workstation awaits explicit sign-in');
   stage='live login'; await page.locator('#sign-in').click(); await page.locator('#username').waitFor();
@@ -42,9 +48,22 @@ try {
   await page.locator('#play-cine').click(); await page.locator('#reference-frame').click();
   assert.equal(await page.locator('#frame-readout').textContent(),'16 / 86'); pass('actual supplied cine playback and reference return work');
   await page.screenshot({path:join(evidence,'keycloak-workspace.png')});
+  stage='compact layout';
+  await page.setViewportSize({width:1280,height:720});
+  try {
+    await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth+2
+      &&document.querySelector('#image-stage').getBoundingClientRect().bottom<=innerHeight+2
+      &&document.querySelector('#cine-chart').getBoundingClientRect().bottom<=innerHeight+2
+      &&document.querySelector('#sign-out').getBoundingClientRect().right<=innerWidth+2, null, { timeout: 8000 });
+  } catch {
+    await page.screenshot({path:join(evidence,'keycloak-compact-failure.png')}); throw new Error('Compact layout failed.');
+  }
+  pass('1280x720 authenticated workstation keeps canvas, chart and sign-out inside viewport');
+  await page.setViewportSize({width:1440,height:900});
   stage='cross-tab logout'; const other=await context.newPage(); await other.goto(origin+'/');
   await other.locator('#case-workspace').waitFor({state:'visible'});
   const oldCookie=(await context.cookies(origin)).find(c=>c.name==='session');
+  await page.bringToFront();
   await page.locator('#sign-out').click(); await page.locator('#sign-in').waitFor({state:'visible'});
   await other.locator('#sign-in').waitFor({state:'visible'});
   assert.equal(await page.locator('main').textContent(),''); assert.equal(await other.locator('main').textContent(),'');

@@ -40,6 +40,9 @@ def main():
         async def transport(scope, receive, send):
             fault = next((value for path,value in faults.items() if path in scope.get('path','')), None)
             if fault:
+                fault['seen'] = fault.get('seen', 0) + 1
+                if fault['seen'] <= fault.get('after', 0): fault = None
+            if fault:
                 await asyncio.sleep(fault.get('delay', 0))
                 if fault.get('status'):
                     body = json.dumps({'detail':'Synthetic transport denial.'}).encode()
@@ -57,10 +60,12 @@ def main():
             spool_directory=directory, proxy_deadline=1.2)
         app = create_app(settings, clock=lambda:clock[0])
         async def edge(scope, receive, send):
-            status = auth_faults.get(scope.get('path'))
-            if status:
-                await send({'type':'http.response.start','status':status,'headers':[(b'content-type',b'application/json')]})
-                await send({'type':'http.response.body','body':b'{"detail":"Synthetic infrastructure failure."}'}); return
+            fault = auth_faults.get(scope.get('path'))
+            if fault:
+                await asyncio.sleep(fault.get('delay', 0))
+                if fault.get('status'):
+                    await send({'type':'http.response.start','status':fault['status'],'headers':[(b'content-type',b'application/json')]})
+                    await send({'type':'http.response.body','body':b'{"detail":"Synthetic infrastructure failure."}'}); return
             await app(scope,receive,send)
         gateway = Server(edge, port=8770, host='0.0.0.0')
 
@@ -89,9 +94,9 @@ def main():
                         fake.subject=command['subject']; fake.roles=command.get('roles',['operator']); result={'ok':True}
                     elif action=='provider': fake.mode=command['mode']; result={'ok':True}
                     elif action=='fault': faults[command['path']]=command; result={'ok':True}
-                    elif action=='auth_fault': auth_faults[command['path']]=command['status']; result={'ok':True}
+                    elif action=='auth_fault': auth_faults[command['path']]=command; result={'ok':True}
                     elif action=='running': job_running[0]=command['value']; result={'ok':True}
-                    elif action=='clear_faults': faults.clear(); backend.mode='valid'; backend.delay=0; result={'ok':True}
+                    elif action=='clear_faults': faults.clear(); auth_faults.clear(); backend.mode='valid'; backend.delay=0; result={'ok':True}
                     elif action=='delay': backend.delay=command['seconds']; result={'ok':True}
                     elif action=='stream': backend.mode=command['mode']; result={'ok':True}
                     elif action=='stats':

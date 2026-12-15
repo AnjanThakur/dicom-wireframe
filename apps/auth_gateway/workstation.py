@@ -35,5 +35,5 @@ def install(app, settings):
                 'synthetic_upstream': settings.synthetic_upstream,
                 'read_only': True,
                 'capability_notice': 'Synthetic artifact review only. Upload, selection, analysis, '
-                'landing evaluation and simulation submissions are unavailable. Acquisition-bound '
-                'physiology and reports remain withheld pending verified backend ownership (CI-08).'}
+                'landing evaluation and simulation submissions are unavailable. '
+                'Physiology and report review are unavailable for these sample acquisitions.'}

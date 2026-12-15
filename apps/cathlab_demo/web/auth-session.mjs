@@ -99,7 +99,11 @@ export function createAuthentication({ fetcher = fetch, onEnd, onIdentity, onNot
       if (!url.startsWith('/api/v1/') && !['/auth/activity', '/auth/logout'].includes(url)) throw new Error('Unsupported authenticated request.');
       if (!['GET', 'HEAD'].includes(method)) headers.set('X-CSRF-Token', token);
     },
-    unauthorized() { end('Your session has ended. Sign in to continue.', true); },
+    unauthorized(error) {
+      const supplied = [error?.payload?.message, error?.payload?.remediation]
+        .filter(value => typeof value === 'string' && value.trim()).join(' ');
+      end(supplied || 'Your session has ended. Sign in to continue.', true);
+    },
     signIn() {
       // The only login destination is the same-origin gateway. Query/hash data is
       // not copied wholesale; preserve only the current case selection.

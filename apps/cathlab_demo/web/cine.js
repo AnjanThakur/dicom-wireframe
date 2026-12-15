@@ -53,6 +53,7 @@ let chartRendering = false;
 let chartDirty = false;
 let redirectingToSignIn = false;
 let healthTimer;
+let surfaceSuspended = false;
 const reportURLs = new Set();
 const session = createSession(state);
 let refreshSequence = 0;
@@ -205,7 +206,8 @@ const authentication = createAuthentication({
   onIdentity: user => { $('operator-identity').textContent = user?.display_name || ''; $('sign-out').hidden = !user; },
   onNotice: text => message(text),
   onGate: (status, text) => {
-    document.documentElement.dataset.session = status;
+    document.documentElement.dataset.session = status === 'ready' && authentication.enabled
+      && (surfaceSuspended || document.hidden) ? 'pending' : status;
     $('auth-gate').hidden = status === 'ready';
     $('auth-status').textContent = text || 'Verifying session…';
     $('sign-in').hidden = status !== 'closed';
@@ -275,6 +277,7 @@ document.addEventListener('keydown', event => {
 
 function clearAuthenticatedWorkspace() {
   if (disposed) return;
+  listSequence++;
   clearCase();
   disposed = true;
   request.dispose();
@@ -297,7 +300,7 @@ function clearAuthenticatedWorkspace() {
 
 function authenticationRequired(error) {
   if (disposed) return;
-  if (authentication.enabled) { authentication.unauthorized(); return; }
+  if (authentication.enabled) { authentication.unauthorized(error); return; }
   const signIn = state.config.sign_in_url;
   const returnTo = location.pathname + location.search;
   clearCase();
@@ -457,9 +460,10 @@ async function act(operation, target, action) {
 }
 
 async function caseList() {
+  const authContext = authentication.capture();
   const sequence = ++listSequence;
   const list = await request(`/cases?limit=50&include_archived=${$("include-archived").checked}`);
-  if (sequence !== listSequence) throw new StaleOperation();
+  if (disposed || !authentication.owns(authContext) || sequence !== listSequence) throw new StaleOperation();
   const visible = list.cases.filter(item => !inaccessibleCases.has(item.case_id));
   if (state.config.synthetic_mock) visible.push(practiceCase);
   $("cases").replaceChildren(...visible.map(item => {
@@ -1035,7 +1039,8 @@ function render() {
   $("result-label").textContent = practiceProfile ? Math.round(practiceProfile.coverage * 100) + "% edge coverage"
     : indeterminate ? "Indeterminate" : "Partial result";
   $("result-action").hidden = (Boolean(results || practiceProfile) && !tracing()) || running;
-  $("plot-empty").textContent = practicing ? "Width will be measured only between your first and last points."
+  $("plot-empty").textContent = state.config.read_only ? "Review the supplied diameter or contrast profile. Analysis submission is unavailable in this demo."
+    : practicing ? "Width will be measured only between your first and last points."
     : unknownActive() ? "An existing job has no verified acquisition association. Waiting for its final status."
     : !series ? "Upload an angiogram to see results."
     : !checked() ? "Check the image before tracing."
@@ -2176,12 +2181,15 @@ async function initialize() {
   try {
     state.config = await request("/demo-config", undefined, "");
     if (!await authentication.start(state.config)) return;
+    if (disposed || !authentication.ready) return;
+    const bootContext = session.capture();
     $('capability-notice').textContent = state.config.capability_notice || '';
     $('capability-notice').hidden = !state.config.capability_notice;
     $("workspace-mode").textContent = "Synthetic demo";
     $("workspace-mode").hidden = !state.config.synthetic_mock;
     const registry = authentication.enabled ? await request("/reason-codes")
       : (await Promise.all([request("/me"), request("/reason-codes")]))[1];
+    session.assert(bootContext);
     state.registry = registry.codes;
     const testView = state.config.synthetic_mock && new URLSearchParams(location.search).get("test") === "1";
     $("test-tools").hidden = !testView;
@@ -2206,7 +2214,13 @@ async function initialize() {
 }
 initialize();
 healthTimer = setInterval(checkHealth, 12000);
-document.addEventListener("visibilitychange", () => { if (document.hidden) playback.pause(); }, { signal: viewerEvents.signal });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) playback.pause();
+  if (!authentication.enabled || !authentication.ready || disposed) return;
+  surfaceSuspended = document.hidden;
+  document.documentElement.dataset.session = 'pending';
+  if (!document.hidden) void authentication.verify();
+}, { signal: viewerEvents.signal });
 window.addEventListener('pagehide', () => {
   if (authentication.enabled) { authentication.suspend(); authentication.close(); return; }
   disposed = true;
@@ -2227,6 +2241,13 @@ window.addEventListener('pageshow', event => { if (event.persisted) location.rel
 // concealed until a fresh server check; BFCache restoration reloads the shell.
 window.addEventListener('focus', async () => {
   if (!authentication.enabled || !authentication.ready || disposed) return;
+  surfaceSuspended = false;
   document.documentElement.dataset.session = 'pending';
   await authentication.verify();
+});
+window.addEventListener('blur', () => {
+  if (authentication.enabled && authentication.ready && !disposed) {
+    surfaceSuspended = true;
+    document.documentElement.dataset.session = 'pending';
+  }
 });
