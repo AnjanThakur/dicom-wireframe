@@ -9,3 +9,6 @@ tmp/
 
 # Local authentication infrastructure secrets (never commit)
 infra/auth/secrets/
+
+# Isolated authentication gateway environment
+.venv-auth/

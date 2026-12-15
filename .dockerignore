@@ -1,0 +1,6 @@
+**
+!apps/
+!apps/auth_gateway/
+!apps/auth_gateway/**
+apps/auth_gateway/**/__pycache__/
+apps/auth_gateway/**/.pytest_cache/
