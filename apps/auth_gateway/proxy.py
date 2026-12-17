@@ -51,7 +51,8 @@ class ClinicalProxy:
         request=Request(scope,receive=receive)
         method=scope["method"]
         raw=scope.get("raw_path",scope["path"].encode())
-        route=match(scope["path"]) if canonical_path(raw) else None
+        canonical = canonical_path(raw, self.s.practice_archive)
+        route=match(scope["path"], self.s.practice_archive) if canonical else None
         upload=bool(route and route.media=="multipart/form-data" and method=="POST")
         request_id=secrets.token_hex(12)
         started=False
@@ -103,7 +104,7 @@ class ClinicalProxy:
                 cookie_names=[part.split("=",1)[0].strip() for part in request.headers.get("cookie","").split(";")]
                 if cookie_names.count("session")>1: raise Rejected(400)
                 initial_row=await self.authenticate(request)
-                if not canonical_path(raw): raise Rejected(400)
+                if not canonical: raise Rejected(400)
                 if scope["path"]=="/api/v1/me": raise Rejected(405)
                 if not route: raise Rejected(404)
                 if method not in route.methods: raise Rejected(405)
@@ -244,7 +245,8 @@ class ClinicalProxyMiddleware:
     def __init__(self,app,engine): self.app,self.engine=app,engine
 
     async def __call__(self,scope,receive,send):
-        if scope["type"]!="http" or not scope["path"].startswith("/api/v1"):
+        if scope["type"]!="http" or not (scope["path"].startswith("/api/v1")
+                or self.engine.s.practice_archive and scope["path"].startswith("/practice/archive/")):
             return await self.app(scope,receive,send)
         raw=scope.get("raw_path",b"")
         if raw==b"/api/v1/me" and scope["method"]=="GET":

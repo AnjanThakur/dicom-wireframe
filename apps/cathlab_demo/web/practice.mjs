@@ -1,6 +1,6 @@
 import { analyzeProfile, median, spanCoverage } from "./profile.js";
 
-export function measurePracticeTrace(image, marks) {
+export function measurePracticeTrace(image, marks, polarity = "dark") {
   if (!image) throw new Error("The practice frame is still loading. Try again once it is visible.");
   const canvas = document.createElement("canvas");
   canvas.width = image.naturalWidth;
@@ -11,7 +11,7 @@ export function measurePracticeTrace(image, marks) {
   const points = marks.map(({ x_px, y_px }) => [x_px, y_px]);
   let profile;
   try {
-    profile = analyzeProfile(points, pixels, "dark");
+    profile = analyzeProfile(points, pixels, polarity);
   } catch (error) {
     throw new Error(error.message.replace("Correct the trace, switch polarity, or choose another frame.",
       "Move the points onto the dark vessel and try again."));
@@ -62,14 +62,23 @@ function simulatePracticeWidth(width, distance, { interval, target, reference },
   return width + blend * Math.max(0, Math.min(maximum, localTarget) - width);
 }
 
-export function createPracticePlan(profile) {
+export function createPracticePlan(profile, saved = null) {
   const length = profile.length;
   const initial = { start: length * 0.3, end: length * 0.7 };
-  let nextId = 1;
-  const stents = [{ id: 1, interval: initial, target: null }];
-  let active = stents[0];
-  let selected = null;
-  const simulations = [];
+  const stents = saved ? structuredClone(saved.stents) : [{ id: 1, interval: initial, target: null }];
+  let nextId = Math.max(...stents.map(stent => stent.id));
+  let active = stents.find(stent => stent.id === saved?.active) ?? stents[0];
+  const simulations = (saved?.simulations ?? []).map((spans, index) => makeSimulation(spans, index + 1));
+  let selected = simulations.find(record => record.id === saved?.selected) ?? null;
+
+  function makeSimulation(inputs, id) {
+    const spans = inputs.map(({ interval, target }) => ({
+      interval: { ...interval }, target, reference: suggestPracticeTarget(profile, interval),
+    }));
+    const widths = profile.widths.map((width, index) => width === null ? null : spans.reduce((widest, span) =>
+      Math.max(widest, simulatePracticeWidth(width, profile.distance[index], span, profile.maximumTarget)), width));
+    return { id: String(id), spans, widths };
+  }
 
   function sampleWindow({ start, end }) {
     return [
@@ -103,6 +112,16 @@ export function createPracticePlan(profile) {
     get selected() { return selected; },
     get simulations() { return simulations; },
     get stents() { return stents; },
+    snapshot() {
+      const copy = ({ interval, target }) => ({
+        interval: { ...interval }, target: Number.isFinite(target) && target > 0 && target <= profile.maximumTarget ? target : null,
+      });
+      return {
+        stents: stents.map(stent => ({ id: stent.id, ...copy(stent) })),
+        active: active.id, selected: selected?.id ?? null,
+        simulations: simulations.map(item => item.spans.map(copy)),
+      };
+    },
     coverage, issue, move: movePracticeBoundary,
     suggestTarget() { return suggestPracticeTarget(profile, active.interval); },
     setInterval(next) { active.interval = next; },
@@ -125,15 +144,7 @@ export function createPracticePlan(profile) {
     simulate() {
       const problem = issue();
       if (problem) return problem;
-      const spans = stents.map(({ interval, target }) => ({
-        interval: { ...interval }, target, reference: suggestPracticeTarget(profile, interval),
-      }));
-      const widths = profile.widths.map((width, index) => {
-        if (width === null) return null;
-        return spans.reduce((widest, span) =>
-          Math.max(widest, simulatePracticeWidth(width, profile.distance[index], span, profile.maximumTarget)), width);
-      });
-      selected = { id: String(simulations.length + 1), spans, widths };
+      selected = makeSimulation(stents, simulations.length + 1);
       simulations.push(selected);
       return "";
     },

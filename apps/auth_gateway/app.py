@@ -1,11 +1,13 @@
-"""M2 identity/session core; M3 clinical byte routing uses an outer ASGI boundary."""
+"""Gateway identity, session lifecycle, and the authenticated clinical boundary."""
+import asyncio
 import json
 import logging
 import secrets
 import time
+from urllib.parse import parse_qsl
 from cryptography.fernet import Fernet
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, RedirectResponse, HTMLResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from authlib.integrations.base_client import OAuthError
 from joserfc.errors import JoseError
 from .config import Settings
@@ -62,7 +64,10 @@ def create_app(settings=None, *, clock=time.time):
         request_id = secrets.token_hex(12)
         request.state.request_id = request_id
         try:
-            if request.headers.get("host") != s.public_origin.split("://",1)[1]:
+            host = request.headers.get("host")
+            local_notification = (s.development and host == "gateway:8443"
+                                  and request.method == "POST" and request.url.path == "/auth/backchannel-logout")
+            if host != s.public_origin.split("://",1)[1] and not local_notification:
                 response = error(400)
             else:
                 response = await call_next(request)
@@ -93,14 +98,38 @@ def create_app(settings=None, *, clock=time.time):
     async def expired(request, exc):
         return error(401)
 
-    async def session(request):
+    async def session(request, *, revalidate=True):
         sid = request.cookies.get("session", "")
         if not valid_opaque(sid):
             raise SessionExpired()
         row = await store.get(digest(sid), clock())
         if not row:
             raise SessionExpired()
+        if revalidate and clock() - row["revalidated_at"] >= s.revalidation_seconds:
+            # Bound provider work across concurrent requests with an advisory lock shared by replicas.
+            try:
+                row = await refresh_session(row["id_hash"])
+            except Exception:
+                audit("provider_revalidation_unavailable", request.state.request_id, 503)
+                raise ProviderUnavailable() from None
+            if not row:
+                audit("provider_session_revoked", request.state.request_id, 401)
+                raise SessionExpired()
         return row
+
+    async def refresh_session(id_hash):
+        async with store.refresh_lock(id_hash) as conn:
+            now = clock()
+            row = await store.active_row(conn, id_hash, now)
+            if not row or now - row["revalidated_at"] < s.revalidation_seconds:
+                return row
+            try:
+                encrypted = row["refresh_encrypted"]
+                roles, credential = await oidc.refresh(open_seal(encrypted) if encrypted else None, row, now)
+            except (JoseError, InvalidIdentity, KeyError, TypeError, ValueError):
+                await store.revoke_row(conn, id_hash, clock(), "provider_revalidation")
+                return None
+            return await store.refreshed(conn, id_hash, roles, seal(credential), clock())
 
     def csrf(request, row, *, require_json=True):
         value = request.headers.get("X-CSRF-Token", "")
@@ -110,7 +139,7 @@ def create_app(settings=None, *, clock=time.time):
             or not valid_opaque(value) or not secrets.compare_digest(digest(value), row["csrf_hash"])):
             raise Denied(403)
 
-    install(app, s)
+    install(app, s, session, csrf)
 
     @app.get("/auth/login")
     async def login(request: Request):
@@ -155,13 +184,16 @@ def create_app(settings=None, *, clock=time.time):
         absolute = min(now+s.absolute_seconds, identity["auth_time"]+s.absolute_seconds)
         if absolute <= now:
             raise Denied()
+        id_token, refresh = identity.pop("id_token"), identity.pop("refresh_token", None)
+        if refresh is not None and (not isinstance(refresh, str) or not 0 < len(refresh) <= 16384):
+            raise Denied()
         row = {**identity, "id_hash":digest(sid), "created_at":now, "last_seen_at":now,
                "idle_expires_at":min(now+s.idle_seconds,absolute),"absolute_expires_at":absolute,
                "revalidated_at":now,"csrf_hash":digest(token),"csrf_encrypted":seal(token),
-               "id_token_encrypted":seal(identity["id_token"])}
-        del row["id_token"]
+               "id_token_encrypted":seal(id_token), "refresh_encrypted":seal(refresh) if refresh else None}
         old = request.cookies.get("session", "")
-        await store.create(row, digest(old) if valid_opaque(old) else None)
+        if not await store.create(row, digest(old) if valid_opaque(old) else None):
+            raise Denied()
         response = RedirectResponse(transaction["target"], status_code=303)
         response.set_cookie("session", sid, max_age=max(1,int(absolute-now)), path="/", secure=True, httponly=True, samesite="lax")
         response.delete_cookie("login_binding", path="/auth", secure=True, httponly=True, samesite="lax")
@@ -188,7 +220,7 @@ def create_app(settings=None, *, clock=time.time):
 
     @app.post("/auth/logout")
     async def logout(request: Request):
-        row = await session(request)
+        row = await session(request, revalidate=False)
         csrf(request,row)
         await store.revoke(row["id_hash"], clock())
         audit("session_revoked", request.state.request_id, 200)
@@ -201,6 +233,27 @@ def create_app(settings=None, *, clock=time.time):
         response = JSONResponse({"status":"signed_out"})
         response.delete_cookie("session", path="/", secure=True, httponly=True, samesite="lax")
         return response
+
+    @app.post("/auth/backchannel-logout")
+    async def backchannel_logout(request: Request):
+        if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/x-www-form-urlencoded":
+            raise Denied()
+        body = bytearray()
+        try:
+            async with asyncio.timeout(4):
+                async for chunk in request.stream():
+                    if len(body) + len(chunk) > 32768:
+                        raise Denied()
+                    body.extend(chunk)
+            fields = parse_qsl(body.decode("ascii"), strict_parsing=True, max_num_fields=1)
+            if len(fields) != 1 or fields[0][0] != "logout_token" or not fields[0][1]:
+                raise Denied()
+            jti, subject, provider_sid, issued = await oidc.validate_logout_token(fields[0][1], clock())
+        except (JoseError, InvalidIdentity, KeyError, TypeError, ValueError):
+            raise Denied() from None
+        count = await store.revoke_provider(s.issuer, digest(jti), subject, provider_sid, issued, clock())
+        audit("provider_logout", request.state.request_id, 200, revoked_sessions=count)
+        return Response(status_code=200)
 
     engine=ClinicalProxy(s,session,csrf,SessionExpired,Denied)
     app.state.clinical_proxy=engine

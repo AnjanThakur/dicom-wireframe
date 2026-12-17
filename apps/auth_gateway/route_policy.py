@@ -34,10 +34,11 @@ ROUTES = (
     Route("/cases/{caseId}/provenance", ("GET",)),
     Route("/cases/{caseId}/report", ("GET",)),
 )
+PRACTICE_WORKSPACE = Route("/practice/archive/{caseId}/{seriesId}/workspace", ("GET", "POST"), ("frame",), "application/json")
 
 
-def canonical_path(raw):
-    if len(raw)>4096 or not raw.startswith(b"/api/v1/"):
+def canonical_path(raw, practice_archive=False):
+    if len(raw)>4096 or not (raw.startswith(b"/api/v1/") or practice_archive and raw.startswith(b"/practice/archive/")):
         return False
     try: value=raw.decode("ascii")
     except UnicodeError: return False
@@ -46,7 +47,9 @@ def canonical_path(raw):
     return not any(p in {".",".."} for p in value.split("/"))
 
 
-def match(path):
+def match(path, practice_archive=False):
+    if practice_archive and re.fullmatch(r"/practice/archive/case-[A-Za-z0-9_-]+/practice-dicom-[a-f0-9]{32}/workspace", path):
+        return PRACTICE_WORKSPACE
     for route in ROUTES:
         pattern=re.sub(r"\{([^}]+)\}",lambda m:r"[0-9]+" if m[1]=="frameIndex" else r"[A-Za-z0-9._~-]+",route.path)
         if re.fullmatch("/api/v1"+pattern,path): return route

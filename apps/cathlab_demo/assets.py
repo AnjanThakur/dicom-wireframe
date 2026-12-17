@@ -1,5 +1,10 @@
 """Shared, explicit workstation asset allowlist; no application or mock imports."""
 
+from pathlib import Path
+
+PRACTICE_FILES = {"practice.mjs": "text/javascript", "profile.js": "text/javascript", "practice-workspace.mjs": "text/javascript"}
+PRACTICE_FRAME = Path(__file__).resolve().parent / "cine_package" / "fixtures" / "oracle_spline_single" / "frames" / "frame_0028.png"
+
 REVIEW_FILES = {
     "auth-session.mjs": "text/javascript",
     "session.mjs": "text/javascript", "api-client.mjs": "text/javascript",

@@ -1,5 +1,5 @@
 // One supplied reference (or first-frame) preview per acquisition; eight cards and two reads in flight.
-export function createAcquisitionGallery({ element, previous, next, caption, load, owns, select, onError }) {
+export function createAcquisitionGallery({ element, previous, next, caption, load, owns, select, onError, label = item => item.series_id }) {
   let generation = 0, key = '', page = 0, entries = [], context = null, selected = '', active = 0;
   let observer = null, queue = [];
   const urls = new Set();
@@ -57,12 +57,12 @@ export function createAcquisitionGallery({ element, previous, next, caption, loa
       const button = document.createElement('button');
       button.type = 'button'; button.className = 'acquisition';
       button.dataset.seriesId = item.series_id;
-      button.setAttribute('aria-label', `Open acquisition ${item.series_id}`);
+      button.setAttribute('aria-label', `Open acquisition ${item.label}`);
       button.setAttribute('aria-current', String(item.series_id === selected));
       const image = document.createElement('img');
-      image.alt = `Acquisition ${item.series_id} frame ${item.preview_frame}`; image.hidden = true;
+      image.alt = `${item.label} frame ${item.preview_frame}`; image.hidden = true;
       image.width = image.height = 64;
-      const title = document.createElement('strong'); title.textContent = item.series_id;
+      const title = document.createElement('strong'); title.textContent = item.label;
       const metadata = document.createElement('span');
       metadata.textContent = `${item.n_frames ?? '—'} frames · ${Number.isFinite(item.fps) ? Number(item.fps.toFixed(2)) + ' fps' : 'fps unavailable'}`;
       const note = document.createElement('small'); note.textContent = item.n_frames > 0 ? 'Preview pending' : 'No frames available';
@@ -79,7 +79,7 @@ export function createAcquisitionGallery({ element, previous, next, caption, loa
   return {
     render(record, current, captured, reference) {
       selected = current; context = captured;
-      const items = record.series.map(item => ({ ...item, preview_frame: reference?.series_id === item.series_id
+      const items = record.series.map((item, index) => ({ ...item, label: label(item, index), preview_frame: reference?.series_id === item.series_id
         && Number.isInteger(reference.frame) && reference.frame >= 0 && reference.frame < item.n_frames ? reference.frame : 0 }));
       const nextKey = JSON.stringify([captured, items.map(item => [item.series_id, item.n_frames, item.fps, item.preview_frame])]);
       if (key === nextKey) return;

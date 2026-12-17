@@ -60,6 +60,7 @@ services:
       - "127.0.0.1:8080:8080"
     volumes:
       - ./realm:/opt/keycloak/data/import:ro
+      - ./themes/cathlab:/opt/keycloak/themes/cathlab:ro
     networks:
       - auth_edge
       - auth_backend

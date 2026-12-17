@@ -202,3 +202,15 @@ M3 actual evidence: AUTH_M3_ACCEPTANCE.md, implementation 9a8ab1b. M4 has not st
 - **CI-32:** advanced IdP role/disable/revocation detection and back-channel logout remain future work; M4 focus checks validate the local gateway session only.
 
 No frozen API, registry, fixture or original handoff change accompanies these dispositions. The separate synthetic transport fixture's static mutation responses are not acceptance of corresponding clinical workflows.
+
+The signed-in entry flow uses the existing case list, case details and frame routes. Production patient storage and the real imaging backend remain deployment dependencies.
+
+The worklist preview uses one protected frame at a time through the existing acquisition API. The viewer starts on the frame chosen in the preview. This does not establish a clinical reference frame or change analysis state.
+
+The synthetic dashboard previews the built-in practice frame. The case list contract has no search parameter. Filtering and sorting apply to the loaded group of cases and other groups remain available through pagination.
+
+The gateway exposes the built-in practice frame only in the synthetic development configuration and requires a session to load it. Practice widths and simulated width changes are calculated in pixels in the browser using the existing practice workflow. Saved reviews retain their read-only capability and frozen API.
+
+The separate practice upload route requires an authenticated development session and CSRF validation. It accepts one grayscale DICOM up to 32 MiB, with 8-bit or 16-bit pixels, up to 300 frames and dimensions of 32–2048 pixels per side. Pixel decoding depends on the transfer syntaxes available to pydicom. The local gateway returns only a rendered PNG and frame count for the requested frame. It holds the upload in memory during that request. The browser keeps the file in the current tab for subsequent previews. Practice imports do not create a saved patient case or send data to the clinical API. This workflow measures and simulates image widths in pixels.
+
+The local synthetic backend also supports an opt-in practice archive. When a saved case is selected, Browse Files uses the frozen case-series upload route. The backend verifies case ownership and stores original DICOM bytes in its local SQLite file. The separate practice workspace route saves the trace, in-progress edits, stent targets and simulation history per frame. A revision check prevents silent overwrites across sessions. The archive requires already de-identified DICOMs and case labels. The sample and temporary practice path use session-local state. Production patient storage, clinical processing and calibrated measurements require the approved clinical backend.

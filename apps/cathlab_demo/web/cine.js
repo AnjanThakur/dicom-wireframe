@@ -34,6 +34,10 @@ const practiceCase = {
   derived_status: "Synthetic practice", analysis_version: 1,
   series: [{ series_id: "Practice frame", n_frames: 1, quality_metrics_display: "High-contrast synthetic frame" }],
 };
+const importedCaseId = "practice-dicom";
+const savedPracticeSeries = series => Boolean(state.config.practice_archive
+  && series?.series_id?.startsWith("practice-dicom-"));
+const maxDicomBytes = 32 * 1024 * 1024;
 const state = {
   case: null, series: null, frame: 0,
   shownFrame: null, jobs: [], extraction: null, results: null, interval: null,
@@ -54,6 +58,9 @@ let chartDirty = false;
 let redirectingToSignIn = false;
 let healthTimer;
 let surfaceSuspended = false;
+let practiceArchive = null;
+let practiceWorkspace = null;
+let practicePolarity = "dark";
 const reportURLs = new Set();
 const session = createSession(state);
 let refreshSequence = 0;
@@ -67,6 +74,29 @@ let disposed = false;
 let healthSequence = 0;
 let frameSequence = 0;
 let shownImage = null;
+let visibleCases = [];
+let openingCase = false;
+let entryCaseId = null;
+let entrySeriesId = null;
+let entryPreview = null;
+let readyPreview = null;
+let practiceImport = null;
+let importingDicom = null;
+let comparisonSequence = 0;
+let recentReview = null;
+let directoryPage = 0;
+let seriesPage = 0;
+let caseOffset = 0;
+let caseTotal = 0;
+let directoryReady = false;
+let directoryError = false;
+const casePageSize = 50;
+const caseRows = 5;
+const seriesRows = 2;
+let plotlyReady;
+let libraryPage = 0;
+let librarySeriesKey = "";
+const libraryPageSize = 6;
 const frameCache = createFrameCache();
 const viewerEvents = new AbortController();
 const annotations = createAnnotationEditor();
@@ -191,11 +221,18 @@ const hashgateFailed = () => state.jobs.some(job => job.analysis_version === sta
 const currentJobs = () => state.jobs.filter(jobBound);
 const latest = type => currentJobs().find(job => job.type === type);
 const active = type => currentJobs().some(job => job.type === type && !terminal.has(job.status));
-const practice = () => state.case?.case_id === practiceCase.case_id;
+const dicomPractice = () => state.case?.case_id === importedCaseId || savedPracticeSeries(state.series);
+const practice = () => state.case?.case_id === practiceCase.case_id || dicomPractice();
+const practiceImage = sampleLabel => dicomPractice()
+  ? `DICOM · Frame ${state.frame + 1}` : sampleLabel;
+const fixedPractice = () => practice() && authentication.enabled;
+const practiceAllowed = () => state.config.synthetic_mock || state.config.practice_enabled;
+const artifactReview = () => state.config.read_only && !practice();
 const practiceMeasured = () => practice() && Boolean(state.practiceProfile) && !tracing();
-const practicePlanning = () => practiceMeasured() && state.planOpen;
+const practicePlanning = () => practiceMeasured() && (state.planOpen || fixedPractice());
 const checked = () => practice() || ["passed", "passed_with_warnings", "failed"].includes(state.series?.precheck_status);
-const writable = () => !state.config.read_only && !disposed && Boolean(state.case) && !state.case.archived && !state.busy;
+const writable = () => (!state.config.read_only || practice() && practiceAllowed())
+  && !disposed && Boolean(state.case) && !state.case.archived && !state.busy && !state.practiceLoading;
 const hasTrace = () => Boolean(annotations.accepted || state.extraction || latest("stage_a")
 );
 const tracing = () => checked() && (!hasTrace() || Boolean(annotations.draft));
@@ -206,12 +243,13 @@ const authentication = createAuthentication({
   onIdentity: user => { $('operator-identity').textContent = user?.display_name || ''; $('sign-out').hidden = !user; },
   onNotice: text => message(text),
   onGate: (status, text) => {
-    document.documentElement.dataset.session = status === 'ready' && authentication.enabled
+    const surfaceStatus = status === 'ready' && authentication.enabled
       && (surfaceSuspended || document.hidden) ? 'pending' : status;
-    $('auth-gate').hidden = status === 'ready';
-    $('auth-status').textContent = text || 'Verifying session…';
+    document.documentElement.dataset.session = surfaceStatus;
+    $('auth-gate').hidden = surfaceStatus === 'ready';
+    $('auth-status').textContent = text ?? (surfaceStatus === 'pending' ? 'Verifying session…' : '');
     $('sign-in').hidden = status !== 'closed';
-    $('auth-reload').hidden = status !== 'closed';
+    $('auth-reload').hidden = status !== 'closed' || !text;
   },
 });
 const request = createApiClient(session, authenticationRequired, fetch, authentication);
@@ -229,6 +267,7 @@ let presentationStage = null;
 const measure = (value, kind = 'mm') => displayMeasurement(value, kind, $("display-precision").value === 'full');
 const gallery = createAcquisitionGallery({ element: $("acquisition-gallery"), previous: $("gallery-previous"),
   next: $("gallery-next"), caption: $("gallery-caption"), owns: context => session.owns(context),
+  label: (item, index) => artifactReview() ? `Angiogram ${index + 1}` : item.series_id,
   onError: (error, context) => {
     if (session.owns(context) && [401, 403].includes(error.status)) {
       void recover(error).catch(caught => { if (session.owns(context)) backgroundFailure('preview', caught); });
@@ -279,7 +318,20 @@ function clearAuthenticatedWorkspace() {
   if (disposed) return;
   listSequence++;
   clearCase();
+  visibleCases = [];
+  entryCaseId = null;
+  recentReview = null;
+  cancelDicomImport();
+  practiceImport = null;
+  clearEntryPreview();
+  $("account-nav").hidden = true;
+  $("demo-steps").hidden = true;
+  $("open-review-details").hidden = true;
+  $("open-studies").hidden = true;
+  $("library-cases").replaceChildren();
+  renderLibraryPreview(null);
   disposed = true;
+  practiceArchive?.dispose();
   request.dispose();
   session.dispose();
   viewerEvents.abort();
@@ -290,10 +342,10 @@ function clearAuthenticatedWorkspace() {
   clearInterval(healthTimer);
   shownImage = null; frameCache.clear();
   ink.clearRect(0, 0, viewer.width, viewer.height);
-  Plotly.purge(chart); chart.replaceChildren();
+  window.Plotly?.purge(chart); chart.replaceChildren();
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
-  document.querySelector('main').replaceChildren();
   $('cases').replaceChildren(); $('case-menu').open = false;
+  document.querySelector('main').replaceChildren();
   $('header-identity').textContent = '';
   state.registry = {}; state.config = {}; state.compute = false;
 }
@@ -304,6 +356,10 @@ function authenticationRequired(error) {
   const signIn = state.config.sign_in_url;
   const returnTo = location.pathname + location.search;
   clearCase();
+  visibleCases = [];
+  $("open-studies").hidden = true;
+  $("library-cases").replaceChildren();
+  if ($("study-library").open) $("study-library").close();
   $("cases").replaceChildren();
   $("create-case").hidden = true;
   $("include-archived").disabled = true;
@@ -387,6 +443,7 @@ function failure(error, container) {
 }
 
 function clearCase() {
+  openingCase = false;
   invalidateOperations();
   ++state.epoch;
   state.case = null;
@@ -404,6 +461,10 @@ async function recover(error, target, action) {
   if ((error.status === 403 && error.payload?.code === "AUTHZ.NOT_OWNER" && (affectedCase || state.case)) || caseMissing) {
     const id = affectedCase || state.case.case_id;
     inaccessibleCases.add(id);
+    if (recentReview?.caseId === id) recentReview = null;
+    visibleCases = visibleCases.filter(item => item.case_id !== id);
+    if (!$("operator-cases").hidden) renderDirectory();
+    if ($("study-library").open) renderLibraryList();
     $("cases").querySelectorAll("button").forEach(button => {
       if (button.dataset.caseId === id) button.remove();
     });
@@ -459,39 +520,668 @@ async function act(operation, target, action) {
   }
 }
 
-async function caseList() {
+async function caseList(offset = 0) {
   const authContext = authentication.capture();
   const sequence = ++listSequence;
-  const list = await request(`/cases?limit=50&include_archived=${$("include-archived").checked}`);
-  if (disposed || !authentication.owns(authContext) || sequence !== listSequence) throw new StaleOperation();
+  const current = () => !disposed && authentication.owns(authContext) && sequence === listSequence;
+  let list;
+  try {
+    list = await request(`/cases?limit=${casePageSize}&include_archived=${$("include-archived").checked}&offset=${offset}`);
+  } catch (error) {
+    if (!current()) throw new StaleOperation();
+    if (authentication.enabled && !directoryReady && !(error instanceof StaleOperation)) {
+      directoryError = true;
+      renderDashboard();
+      if (!$("operator-cases").hidden) renderDirectory();
+    }
+    throw error;
+  }
+  if (!current()) throw new StaleOperation();
   const visible = list.cases.filter(item => !inaccessibleCases.has(item.case_id));
   if (state.config.synthetic_mock) visible.push(practiceCase);
-  $("cases").replaceChildren(...visible.map(item => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "secondary";
-    button.dataset.caseId = item.case_id;
-    button.setAttribute("aria-label", item.label);
-    button.setAttribute("aria-description", [item.archived && "Archived", item.derived_status].filter(Boolean).join(", "));
-    button.setAttribute("aria-current", String(item.case_id === state.case?.case_id));
-    button.append(document.createTextNode(item.label));
-    if (item.archived) {
-      const caption = document.createElement("small");
-      caption.textContent = "Archived";
-      button.append(caption);
-    }
-    const badge = document.createElement("small");
-    if (item.case_id === practiceCase.case_id) badge.textContent = item.derived_status;
-    else renderCaseStatus(badge, item);
-    button.append(badge);
-    button.addEventListener("click", () => openCase(item.case_id).catch(error => recover(error)));
-    return button;
-  }));
+  visibleCases = visible;
+  $("open-studies").hidden = Boolean(document.body.dataset.entry);
+  $("cases").replaceChildren(...visible.map(item => caseButton(item)));
+  if (authentication.enabled) {
+    if (caseOffset !== offset) directoryPage = 0;
+    caseOffset = offset;
+    caseTotal = list.total;
+    directoryReady = true;
+    directoryError = false;
+    renderDashboard();
+    if (!$("operator-cases").hidden) renderDirectory();
+  }
+  if ($("study-library").open) renderLibraryList();
   return visible;
 }
 
+function showEntry(screen, focus = true) {
+  if (screen && focus) {
+    if (state.case && state.series && !practice()) recentReview = { caseId: state.case.case_id, seriesId: state.series.series_id, frame: state.frame };
+    if ($("review-details").open) $("review-details").close();
+    if (state.case || openingCase) clearCase();
+    message();
+    const url = new URL(location.href);
+    url.searchParams.delete("case");
+    history.replaceState({}, "", url);
+  }
+  if (!screen) clearEntryPreview();
+  if (screen !== "cases") cancelDicomImport();
+  document.body.dataset.entry = screen;
+  $("operator-dashboard").hidden = screen !== "dashboard";
+  $("operator-cases").hidden = screen !== "cases";
+  $("case-menu").hidden = Boolean(screen);
+  $("case-menu").open = false;
+  $("open-studies").hidden = Boolean(screen) || !directoryReady;
+  $("open-review-details").hidden = Boolean(screen) || !state.config.read_only;
+  $("account-nav").hidden = !authentication.ready;
+  renderDemoSteps();
+  for (const page of ["dashboard", "cases"]) {
+    if (page === screen) $(`nav-${page}`).setAttribute("aria-current", "page");
+    else $(`nav-${page}`).removeAttribute("aria-current");
+  }
+  if (screen) $(screen === "dashboard" ? "dashboard-preview-slot" : "cases-preview-slot").append($("entry-preview-panel"));
+  if (screen === "cases") renderDirectory();
+  if (screen === "dashboard") renderDashboard();
+  if (screen && focus && !directoryReady) void caseList().catch(error => recover(error));
+  if (screen && focus) $(screen === "dashboard" ? "dashboard-title" : "operator-cases-title").focus();
+}
+
+function renderDemoSteps() {
+  $("demo-steps").hidden = !state.config.practice_enabled || !authentication.ready;
+  const practiceOpen = practice() && !document.body.dataset.entry;
+  const comparing = practiceOpen && !$("practice-inline-comparison").hidden;
+  for (const [id, active] of [["demo-import", !practiceOpen], ["demo-analyze", practiceOpen && !comparing], ["demo-compare", comparing]]) {
+    if (active) $(id).setAttribute("aria-current", "step");
+    else $(id).removeAttribute("aria-current");
+  }
+  $("demo-compare").disabled = !practiceOpen || !practiceMeasured() || !state.practicePlan.selected;
+}
+
+function entryStudy(id) {
+  if (id === importedCaseId) return practiceImport?.record;
+  return id === practiceCase.case_id && state.config.practice_enabled ? practiceCase
+    : visibleCases.find(item => item.case_id === id);
+}
+
+function entryRow(label, detail, kind, summary) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "secondary entry-row";
+  const icon = document.createElement("span");
+  icon.className = `entry-icon entry-icon-${kind}`;
+  icon.setAttribute("aria-hidden", "true");
+  const copy = document.createElement("span");
+  copy.className = "entry-row-copy";
+  const title = document.createElement("span");
+  title.textContent = label;
+  const caption = document.createElement("small");
+  caption.textContent = detail;
+  copy.append(title, caption);
+  button.append(icon, copy);
+  if (summary) {
+    const meta = document.createElement("span");
+    meta.className = "entry-row-summary";
+    meta.textContent = summary;
+    button.append(meta);
+  }
+  return button;
+}
+
+const entryDate = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric" });
+function studyRow(item) {
+  const created = item.created_at ? new Date(item.created_at) : null;
+  const date = created && Number.isFinite(created.getTime()) ? entryDate.format(created) : "";
+  const seriesCount = item.series?.length ?? 0;
+  const detail = date || item.case_id;
+  const row = entryRow(item.label || "Unnamed case", detail, "case", seriesCount === 1 ? "1 angiogram" : `${seriesCount} angiograms`);
+  row.title = item.case_id;
+  row.dataset.caseId = item.case_id;
+  return row;
+}
+
+function directoryStatus() {
+  if (directoryError) return "Cases could not be loaded.";
+  if (!directoryReady) return "Loading cases…";
+  return visibleCases.length ? "" : "No cases available.";
+}
+
+function renderDashboard() {
+  $("dashboard-case-count").textContent = directoryReady ? `${caseTotal} available` : "";
+  $("dashboard-case-status").textContent = directoryStatus();
+  const recent = visibleCases.toSorted(compareCaseDates).slice(0, 4);
+  $("dashboard-case-list").replaceChildren(...recent.map(item => {
+    const row = studyRow(item);
+    row.addEventListener("click", () => selectEntryCase(item.case_id, true));
+    return row;
+  }));
+  $("dashboard-resume").hidden = !recentReview;
+  if (document.body.dataset.entry === "dashboard") {
+    const initial = state.config.practice_enabled ? practiceCase.case_id : recent[0]?.case_id ?? null;
+    if (!entryStudy(entryCaseId)) selectEntryCase(initial, state.config.synthetic_upstream);
+    else renderAngiograms();
+  }
+}
+
+function compareCaseDates(left, right) {
+  return (right.created_at || "").localeCompare(left.created_at || "");
+}
+
+function selectEntryCase(id, showPreview = false) {
+  if (entryCaseId !== id) {
+    if (openingCase) clearCase();
+    clearEntryPreview();
+    seriesPage = 0;
+    entryCaseId = id;
+  }
+  renderAngiograms();
+  if (showPreview && !entrySeriesId) {
+    const study = entryStudy(id);
+    const series = study?.series?.find(item => item.n_frames > 0);
+    if (series) {
+      seriesPage = Math.floor(study.series.indexOf(series) / seriesRows);
+      if (seriesPage) renderAngiograms();
+      void previewAngiogram(study, series);
+    }
+  }
+}
+
+function matchingCases() {
+  const words = $("case-filter").value.trim().toLocaleLowerCase().split(/\s+/);
+  const sort = $("case-order").value;
+  return visibleCases.filter(item => {
+    const searchable = [item.label, item.case_id].filter(Boolean).join(" ").toLocaleLowerCase();
+    return words.every(word => searchable.includes(word));
+  }).sort(sort === "name" ? (a, b) => (a.label || "").localeCompare(b.label || "") : compareCaseDates);
+}
+
+function renderDirectory() {
+  const matches = matchingCases();
+  const filter = $("case-filter").value.trim();
+  const pageCount = Math.max(1, Math.ceil(matches.length / caseRows));
+  directoryPage = Math.min(directoryPage, pageCount - 1);
+  const start = directoryPage * caseRows;
+  const visible = matches.slice(start, start + caseRows);
+  $("case-directory").replaceChildren(...visible.map(item => {
+    const button = studyRow(item);
+    button.addEventListener("click", () => selectEntryCase(item.case_id, true));
+    return button;
+  }));
+  $("case-directory-status").textContent = filter && directoryReady
+    ? (matches.length ? "" : "No matches among the loaded cases.") : directoryStatus();
+  $("case-list-count").textContent = directoryReady ? `${caseTotal} available` : "";
+  $("case-directory-retry").hidden = !directoryError;
+  const remotePages = caseTotal > casePageSize;
+  $("case-page-controls").hidden = !directoryReady || (!remotePages && pageCount === 1);
+  $("case-page-position").textContent = filter
+    ? (remotePages ? `${matches.length} matches in this group` : `${matches.length} matches`)
+    : matches.length ? `${caseOffset + start + 1}–${caseOffset + start + visible.length} of ${caseTotal}` : "";
+  $("case-page-previous").disabled = caseOffset === 0 && directoryPage === 0;
+  $("case-page-next").disabled = caseOffset + casePageSize >= caseTotal && directoryPage + 1 >= pageCount;
+  const showSample = state.config.practice_enabled && !filter && !caseOffset && !directoryPage;
+  if (visible.some(item => item.case_id === entryCaseId)) selectEntryCase(entryCaseId);
+  else if (!filter && entryCaseId === importedCaseId && practiceImport) selectEntryCase(importedCaseId);
+  else if (showSample && (!entryCaseId || entryCaseId === practiceCase.case_id)) selectEntryCase(practiceCase.case_id, true);
+  else selectEntryCase(visible[0]?.case_id ?? null);
+}
+
+function clearEntryPreview() {
+  entryPreview?.abort();
+  entryPreview = null;
+  readyPreview = null;
+  entrySeriesId = null;
+  const canvas = $("entry-preview-image");
+  canvas.width = canvas.height = 0;
+  canvas.hidden = true;
+  $("entry-preview-caption").hidden = true;
+  $("entry-preview-caption").textContent = "";
+  $("entry-preview-controls").hidden = true;
+  $("entry-preview-retry").hidden = true;
+  $("entry-open-angiogram").disabled = true;
+}
+
+function renderAngiograms() {
+  const selected = entryStudy(entryCaseId);
+  const saveTo = practiceUploadCase();
+  $("practice-upload-context").textContent = saveTo
+    ? `Save a de-identified DICOM to ${saveTo.label}.`
+    : state.config.practice_archive ? "Select a case to save uploads. Otherwise, a de-identified file opens for temporary practice."
+      : "Choose a de-identified DICOM for practice.";
+  for (const button of document.querySelectorAll("#case-directory button, #dashboard-case-list button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.caseId === entryCaseId));
+  }
+  $("case-angiograms-label").textContent = selected?.label || "";
+  $("case-angiograms-label").hidden = !selected;
+  $("entry-open-angiogram").textContent = [practiceCase.case_id, importedCaseId].includes(selected?.case_id)
+    || savedPracticeSeries(selected?.series.find(item => item.series_id === entrySeriesId))
+    ? "Analyze selected frame" : "Open angiogram";
+  const series = selected?.series || [];
+  const pageCount = Math.ceil(series.length / seriesRows);
+  seriesPage = Math.min(seriesPage, Math.max(0, pageCount - 1));
+  $("series-pages").hidden = pageCount < 2;
+  $("series-page-previous").disabled = seriesPage === 0;
+  $("series-page-next").disabled = seriesPage + 1 >= pageCount;
+  $("series-page-position").textContent = `${seriesPage + 1} / ${pageCount}`;
+  if (!series.some(item => item.series_id === entrySeriesId && item.n_frames > 0)) {
+    clearEntryPreview();
+    $("entry-preview-status").textContent = !selected ? "Select a case to see its angiograms."
+      : series.some(item => item.n_frames > 0) ? "Select an angiogram to preview a frame."
+        : "No angiogram frames are available.";
+  }
+  const start = seriesPage * seriesRows;
+  $("case-angiograms").replaceChildren(...series.slice(start, start + seriesRows).map((item, index) => {
+    const frames = item.n_frames ?? 0;
+    const label = selected.case_id === practiceCase.case_id ? "Untraced sample"
+      : selected.case_id === importedCaseId ? "Imported series" : `Angiogram ${start + index + 1}`;
+    const button = entryRow(label, frames === 1 ? "1 frame" : `${frames} frames`, "series");
+    button.value = item.series_id;
+    button.setAttribute("aria-pressed", String(item.series_id === entrySeriesId));
+    button.disabled = frames === 0;
+    button.addEventListener("click", () => {
+      if (item.series_id !== entrySeriesId) void previewAngiogram(selected, item);
+    });
+    return button;
+  }));
+}
+
+async function previewAngiogram(study, series, frame, decoded) {
+  if (openingCase) clearCase();
+  clearEntryPreview();
+  entrySeriesId = series.series_id;
+  const controller = new AbortController();
+  entryPreview = controller;
+  const authContext = authentication.capture();
+  const current = () => !disposed && authentication.owns(authContext) && entryPreview === controller;
+  const status = $("entry-preview-status");
+  const imported = study.case_id === importedCaseId;
+  const saved = savedPracticeSeries(series);
+  $("entry-open-angiogram").textContent = imported || saved || study.case_id === practiceCase.case_id
+    ? "Analyze selected frame" : "Open angiogram";
+  $("entry-open-angiogram").disabled = imported || saved;
+  for (const button of $("case-angiograms").querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(button.value === entrySeriesId));
+  }
+  status.textContent = "Loading preview…";
+  if (saved && frame === undefined && practiceArchive) {
+    try {
+      const previous = await practiceArchive.latest(study.case_id, series.series_id, controller.signal);
+      frame = previous.frame ?? undefined;
+    } catch (error) {
+      if (!current() || error instanceof StaleOperation) return;
+    }
+  }
+  if (!current()) return;
+  frame ??= Math.floor(series.n_frames / 2);
+  const scrubber = $("entry-preview-frame");
+  scrubber.max = series.n_frames;
+  scrubber.value = frame + 1;
+  $("entry-preview-position").textContent = `${frame + 1} / ${series.n_frames}`;
+  $("entry-preview-controls").hidden = series.n_frames < 2;
+  const sample = study.case_id === practiceCase.case_id;
+  const path = sample ? "/practice/frame.png"
+    : `/cases/${encodeURIComponent(study.case_id)}/series/${encodeURIComponent(series.series_id)}/frames/${frame}`;
+  try {
+    const image = decoded || (imported
+      ? (await readDicomFrame(practiceImport, frame, controller.signal)).image
+      : await decodeFrame(await request(path, { signal: controller.signal }, sample ? "" : "/api/v1", "image"), controller.signal));
+    if (!current()) return;
+    readyPreview = { caseId: study.case_id, seriesId: series.series_id, frame, image };
+    const canvas = $("entry-preview-image");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    canvas.getContext("2d").drawImage(image, 0, 0);
+    canvas.hidden = false;
+    const caption = $("entry-preview-caption");
+    caption.hidden = false;
+    caption.textContent = `Frame ${frame + 1} of ${series.n_frames}`;
+    status.textContent = "";
+    $("entry-open-angiogram").disabled = false;
+  } catch (error) {
+    if (!current() || error instanceof StaleOperation) return;
+    if (error.status === 403 && error.payload?.code === "AUTHZ.NOT_OWNER") {
+      await recover(error);
+      return;
+    }
+    status.textContent = imported || saved ? error.payload?.message || "Frame unavailable. Retry or choose another frame."
+      : "Preview unavailable. Retry or open the angiogram.";
+    $("entry-preview-retry").hidden = false;
+  }
+}
+
+async function readDicomFrame(imported, frame, signal) {
+  const cached = imported.frames.get(frame);
+  if (cached) return cached;
+  const { blob, frameCount } = await request(`/practice/dicom/${frame}`, {
+    method: "POST", body: imported.file, signal, headers: { "Content-Type": "application/dicom" },
+  }, "", "dicom-image");
+  const image = await decodeFrame(blob, signal);
+  const result = { image, frameCount };
+  if (imported.frames.size >= 3) imported.frames.delete(imported.frames.keys().next().value);
+  imported.frames.set(frame, result);
+  return result;
+}
+
+function setImportStatus(text) {
+  $("practice-upload-status").textContent = text;
+  $("practice-upload-status").hidden = !text;
+}
+
+function cancelDicomImport() {
+  if (!importingDicom) return;
+  importingDicom.abort();
+  importingDicom = null;
+  $("browse-practice-files").disabled = false;
+  setImportStatus("");
+}
+
+function practiceUploadCase() {
+  if (!state.config.practice_archive) return null;
+  return visibleCases.find(item => item.case_id === entryCaseId && !item.archived) ?? null;
+}
+
+let uploadDestination = null;
+let savingDicom = false;
+$("browse-practice-files").addEventListener("click", () => {
+  uploadDestination = practiceUploadCase();
+  $("practice-dicom-file").click();
+});
+
+async function saveDicom(target, file) {
+  if (savingDicom) return;
+  const authContext = authentication.capture();
+  const current = () => !disposed && authentication.owns(authContext);
+  savingDicom = true;
+  $("browse-practice-files").disabled = true;
+  setImportStatus(`Saving angiogram to ${target.label}…`);
+  try {
+    const form = new FormData();
+    form.append("file", file, "angiogram.dcm");
+    const saved = await request(`/cases/${encodeURIComponent(target.case_id)}/series`, { method: "POST", body: form });
+    if (!current()) return;
+    if (saved.case_id !== target.case_id || !savedPracticeSeries(saved) || !saved.n_frames)
+      throw new Error("The saved angiogram response could not be verified.");
+    const latest = visibleCases.find(item => item.case_id === target.case_id);
+    if (latest && !latest.series.some(item => item.series_id === saved.series_id)) latest.series.push(saved);
+    renderDashboard();
+    renderDirectory();
+    if (entryCaseId === target.case_id && latest) {
+      seriesPage = Math.floor(latest.series.findIndex(item => item.series_id === saved.series_id) / seriesRows);
+      renderAngiograms();
+      void previewAngiogram(latest, saved, 0);
+    }
+    setImportStatus(`Angiogram saved to ${target.label}.`);
+  } catch (error) {
+    if (current()) setImportStatus(error.payload?.message || "Could not confirm the upload. Reopen Cases to check before retrying.");
+  } finally {
+    savingDicom = false;
+    if (current()) $("browse-practice-files").disabled = false;
+  }
+}
+
+$("practice-new-case").addEventListener("submit", async event => {
+  event.preventDefault();
+  const label = $("practice-case-label").value.trim();
+  const button = $("practice-create-case");
+  if (!state.config.practice_archive || !label || button.disabled) return;
+  const authContext = authentication.capture();
+  const current = () => !disposed && authentication.owns(authContext);
+  button.disabled = true;
+  $("practice-case-status").textContent = "Creating case…";
+  try {
+    const record = await request("/cases", json({ label }));
+    if (!current()) return;
+    $("practice-case-label").value = "";
+    $("case-filter").value = "";
+    await caseList(0);
+    if (!current()) return;
+    directoryPage = 0;
+    selectEntryCase(record.case_id);
+    renderDirectory();
+    $("practice-case-status").textContent = "Case created. Use Browse Files to add an angiogram.";
+  } catch (error) {
+    if (current()) $("practice-case-status").textContent = error.payload?.message
+      || "Could not confirm case creation. Check the case list before retrying.";
+  } finally {
+    if (current()) button.disabled = false;
+  }
+});
+
+$("practice-dicom-file").addEventListener("change", async event => {
+  const file = event.target.files[0];
+  const target = uploadDestination;
+  uploadDestination = null;
+  event.target.value = "";
+  if (!file || !state.config.practice_enabled || !authentication.ready) return;
+  cancelDicomImport();
+  if (file.size > maxDicomBytes) { setImportStatus("Choose a DICOM file up to 32 MiB."); return; }
+  if (target) return saveDicom(target, file);
+  const controller = new AbortController();
+  importingDicom = controller;
+  $("browse-practice-files").disabled = true;
+  setImportStatus("Reading DICOM…");
+  const imported = { file, frames: new Map() };
+  try {
+    const { image, frameCount } = await readDicomFrame(imported, 0, controller.signal);
+    if (importingDicom !== controller || disposed || !authentication.ready) return;
+    const series = { series_id: "Imported series", n_frames: frameCount };
+    imported.record = { case_id: importedCaseId, label: "Imported DICOM", archived: false,
+      analysis_version: 1, derived_status: "Practice", series: [series] };
+    practiceImport = imported;
+    $("practice-import-current").hidden = false;
+    $("case-filter").value = "";
+    clearEntryPreview();
+    selectEntryCase(importedCaseId);
+    void previewAngiogram(imported.record, series, 0, image);
+    setImportStatus("");
+  } catch (error) {
+    if (importingDicom === controller && !disposed)
+      setImportStatus(error.payload?.message || "The DICOM could not be opened. Try another file.");
+  } finally {
+    if (importingDicom === controller) {
+      importingDicom = null;
+      $("browse-practice-files").disabled = false;
+    }
+  }
+});
+$("open-imported-practice").addEventListener("click", () => selectEntryCase(importedCaseId, true));
+$("remove-imported-practice").addEventListener("click", () => {
+  cancelDicomImport();
+  practiceImport = null;
+  $("practice-import-current").hidden = true;
+  if (entryCaseId === importedCaseId) selectEntryCase(practiceCase.case_id, true);
+});
+
+function entryAcquisition() {
+  const study = entryStudy(entryCaseId);
+  const series = study?.series?.find(item => item.series_id === entrySeriesId && item.n_frames > 0);
+  return series ? { study, series } : null;
+}
+
+$("entry-preview-retry").addEventListener("click", () => {
+  const choice = entryAcquisition();
+  if (choice) void previewAngiogram(choice.study, choice.series, Number($("entry-preview-frame").value) - 1);
+});
+$("entry-preview-frame").addEventListener("input", event => {
+  $("entry-preview-position").textContent = `${event.target.value} / ${event.target.max}`;
+});
+$("entry-preview-frame").addEventListener("change", event => {
+  const choice = entryAcquisition();
+  if (choice) {
+    const scrubber = event.target;
+    const focused = document.activeElement === scrubber;
+    void previewAngiogram(choice.study, choice.series, Number(scrubber.value) - 1);
+    if (focused) scrubber.focus({ preventScroll: true });
+  }
+});
+$("entry-open-angiogram").addEventListener("click", async () => {
+  const choice = entryAcquisition();
+  if (!choice) return;
+  const frame = Number($("entry-preview-frame").value) - 1;
+  $("entry-open-angiogram").disabled = true;
+  entryPreview?.abort();
+  entryPreview = null;
+  try {
+    await openCase(choice.study.case_id, choice.series.series_id, frame, readyPreview);
+  } catch (error) {
+    await recover(error);
+  } finally {
+    if (!disposed && entrySeriesId === choice.series.series_id && entryCaseId === choice.study.case_id)
+      $("entry-open-angiogram").disabled = false;
+  }
+});
+
+for (const id of ["nav-cases", "dashboard-cases"]) {
+  $(id).addEventListener("click", () => showEntry("cases"));
+}
+$("nav-dashboard").addEventListener("click", () => showEntry("dashboard"));
+$("demo-import").addEventListener("click", () => showEntry("cases"));
+$("demo-analyze").addEventListener("click", () => {
+  if (practice() && !document.body.dataset.entry) {
+    closeInlineComparison();
+    $("viewer-surface").focus();
+    return;
+  }
+  if (entryCaseId === importedCaseId || savedPracticeSeries(entryAcquisition()?.series)) $("entry-open-angiogram").click();
+  else if (state.config.practice_enabled) void openCase(practiceCase.case_id).catch(error => recover(error));
+});
+$("demo-compare").addEventListener("click", () => $("open-image-comparison").click());
+$("dashboard-practice").addEventListener("click", () => $("demo-analyze").click());
+$("cases-practice").addEventListener("click", () => {
+  $("case-filter").value = "";
+  renderDirectory();
+  selectEntryCase(practiceCase.case_id, true);
+});
+$("dashboard-search").addEventListener("click", () => { showEntry("cases"); $("case-filter").focus(); });
+$("dashboard-shortcuts").addEventListener("click", () => $("viewer-shortcuts").showModal());
+$("dashboard-resume").addEventListener("click", () => {
+  if (recentReview) void openCase(recentReview.caseId, recentReview.seriesId, recentReview.frame).catch(error => recover(error));
+});
+for (const [id, event] of [["case-filter", "input"], ["case-order", "change"]]) {
+  $(id).addEventListener(event, () => { directoryPage = 0; renderDirectory(); });
+}
+$("series-page-previous").addEventListener("click", () => { seriesPage--; renderAngiograms(); });
+$("series-page-next").addEventListener("click", () => { seriesPage++; renderAngiograms(); });
+$("open-review-details").addEventListener("click", () => {
+  if (fixedPractice()) {
+    $("practice-inline-help").hidden = !$("practice-inline-help").hidden;
+    $("open-review-details").setAttribute("aria-expanded", String(!$("practice-inline-help").hidden));
+    return;
+  }
+  if (!state.case || $("review-details").open) return;
+  $("review-details-title").textContent = practice() ? "Practice details" : "Review details";
+  $("practice-details").hidden = !practice();
+  $("review-details-acquisition").parentElement.hidden = practice();
+  $("review-details").showModal();
+});
+$("case-directory-retry").addEventListener("click", () => act(caseList));
+$("case-page-previous").addEventListener("click", async () => {
+  if (directoryPage > 0) { directoryPage--; renderDirectory(); return; }
+  await act(async () => {
+    await caseList(Math.max(0, caseOffset - casePageSize));
+    directoryPage = Math.max(0, Math.ceil(matchingCases().length / caseRows) - 1);
+    renderDirectory();
+  });
+});
+$("case-page-next").addEventListener("click", () => {
+  if ((directoryPage + 1) * caseRows < matchingCases().length) { directoryPage++; renderDirectory(); }
+  else void act(() => caseList(caseOffset + casePageSize));
+});
+
+function caseButton(item, inLibrary = false) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "secondary";
+  button.dataset.caseId = item.case_id;
+  button.setAttribute("aria-label", item.label);
+  button.setAttribute("aria-description", [item.archived && "Archived", item.derived_status].filter(Boolean).join(", "));
+  button.setAttribute("aria-current", String(item.case_id === state.case?.case_id));
+  button.append(document.createTextNode(item.label));
+  if (item.archived) {
+    const caption = document.createElement("small");
+    caption.textContent = "Archived";
+    button.append(caption);
+  }
+  const badge = document.createElement("small");
+  if (inLibrary || item.case_id === practiceCase.case_id) badge.textContent = formatStatus(item.derived_status);
+  else renderCaseStatus(badge, item);
+  button.append(badge);
+  button.addEventListener("click", () => openCase(item.case_id).catch(error => recover(error)));
+  return button;
+}
+
+function renderLibraryList() {
+  const count = Math.ceil(visibleCases.length / libraryPageSize);
+  libraryPage = Math.min(libraryPage, Math.max(0, count - 1));
+  const start = libraryPage * libraryPageSize;
+  const list = $("library-cases");
+  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.caseId : null;
+  const buttons = visibleCases.slice(start, start + libraryPageSize).map(item => caseButton(item, true));
+  list.replaceChildren(...buttons);
+  if (focused) buttons.find(button => button.dataset.caseId === focused)?.focus({ preventScroll: true });
+  $("library-page").textContent = count ? `Page ${libraryPage + 1} of ${count}` : "No studies";
+  $("library-previous").disabled = libraryPage === 0;
+  $("library-next").disabled = libraryPage + 1 >= count;
+}
+
+function drawReference(canvas, image) {
+  if (image && (canvas.width !== image.naturalWidth || canvas.height !== image.naturalHeight)) {
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+  }
+  const context = canvas.getContext("2d");
+  paintFrame(context, image, viewport.display);
+  return context;
+}
+
+function renderLibraryPreview(image) {
+  const study = state.case;
+  const acquisition = state.series;
+  const options = study?.series ?? [];
+  const key = JSON.stringify(options.map(item => [item.series_id, item.n_frames]));
+  const chooser = $("library-series");
+  if (key !== librarySeriesKey) {
+    librarySeriesKey = key;
+    chooser.replaceChildren(...options.map(item => new Option(
+      `${item.series_id} · ${item.n_frames ?? 0} frames`, item.series_id)));
+  }
+  $("library-preview-title").textContent = study?.label ?? "Select a study";
+  chooser.value = acquisition?.series_id ?? "";
+  chooser.disabled = options.length < 2 || state.busy;
+  const frame = $("library-frame");
+  frame.max = Math.max(0, (acquisition?.n_frames ?? 0) - 1);
+  frame.value = state.frame;
+  frame.disabled = Number(frame.max) === 0;
+  $("library-frame-position").textContent = acquisition ? `${state.frame + 1} / ${acquisition.n_frames ?? 0}` : "";
+  $("library-workspace").disabled = !study;
+  $("library-import").hidden = $("upload-label").hidden;
+  drawReference($("library-image"), image);
+}
+
+$("open-studies").addEventListener("click", () => {
+  if (disposed || authentication.enabled && !authentication.ready) return;
+  const current = visibleCases.findIndex(item => item.case_id === state.case?.case_id);
+  libraryPage = Math.floor(Math.max(0, current) / libraryPageSize);
+  $("case-menu").open = false;
+  renderLibraryList();
+  renderLibraryPreview(shownImage);
+  if ($("review-details").open) $("review-details").close();
+  $("study-library").showModal();
+});
+$("library-previous").addEventListener("click", () => { libraryPage--; renderLibraryList(); });
+$("library-next").addEventListener("click", () => { libraryPage++; renderLibraryList(); });
+$("library-series").addEventListener("change", event => chooseAcquisition(event.target.value));
+$("library-frame").addEventListener("input", event => setFrame(event.target.valueAsNumber));
+$("library-import").addEventListener("click", () => {
+  if ($("upload-label").hidden) return;
+  $("study-library").close();
+  $("upload").click();
+});
+$("study-library").addEventListener("close", () => {
+  if (!disposed) drawReference($("library-image"), null);
+});
+
 function renderCaseStatus(node, record) {
-  node.textContent = record.derived_status || "";
+  node.textContent = authentication.enabled ? formatStatus(record.derived_status) : record.derived_status || "";
   node.className = "case-state";
   node.dataset.state = record.derived_status || "";
   node.dataset.archived = String(record.archived);
@@ -524,6 +1214,7 @@ async function refreshCaseBadge(context) {
 const formatStatus = status => typeof status === "string" ? status.replaceAll("_", " ") : "";
 
 function clearOutputs() {
+  closeInlineComparison();
   companion.clear();
   boundaryHandles?.cancel();
   initialInterval = evaluatedInterval = pendingEvaluation = null;
@@ -553,12 +1244,19 @@ function clearOutputs() {
 }
 
 function resetSeries(series) {
+  practiceWorkspace = null;
+  practicePolarity = "dark";
+  state.practiceLoading = false;
+  $("practice-save-controls").hidden = true;
+  $("practice-inline-help").hidden = true;
   state.series = series || null;
   Object.assign(state, { frame: 0, shownFrame: null });
   annotations.reset();
   shownImage = null;
   $("cine-speed").value = "1";
+  $("practice-polarity").value = "dark";
   viewport.reset();
+  if (artifactReview()) viewport.setMode("inspect");
   $("branch-options").open = false;
   $("image-details").open = false;
   $("result-details").open = false;
@@ -570,33 +1268,137 @@ function resetSeries(series) {
   clearOutputs();
 }
 
-async function openCase(id) {
+async function openCase(id, seriesId, frame, preview) {
   if (disposed) return;
   message();
   clearCase();
   const context = session.capture();
-  const selected = id === practiceCase.case_id && state.config.synthetic_mock
-    ? practiceCase : await request("/cases/" + encodeURIComponent(id));
+  let selected;
+  openingCase = true;
+  try {
+    selected = id === practiceCase.case_id && practiceAllowed()
+      ? practiceCase : id === importedCaseId && practiceImport ? practiceImport.record
+        : await request("/cases/" + encodeURIComponent(id));
+  } finally {
+    if (session.owns(context)) openingCase = false;
+  }
   session.assert(context);
   if (selected.case_id !== id) throw new Error("Case response ownership mismatch.");
+  const acquisition = seriesId ? selected.series.find(series => series.series_id === seriesId) : selected.series[0];
+  if (seriesId && !acquisition?.n_frames) {
+    await caseList(caseOffset);
+    session.assert(context);
+    message("This angiogram is no longer available. Choose another angiogram.", true);
+    return;
+  }
   const epoch = state.epoch;
   state.case = selected;
   state.jobs = [];
   state.view = "results";
-  resetSeries(selected.series[0]);
+  resetSeries(acquisition);
+  const restorePractice = Boolean(practiceArchive && savedPracticeSeries(acquisition));
+  const usePreviewFrame = Number.isInteger(frame) && frame >= 0 && frame < (acquisition?.n_frames ?? 0);
+  if (usePreviewFrame) state.frame = frame;
+  state.practiceLoading = restorePractice;
+  if (authentication.enabled && acquisition && !practice()) recentReview = { caseId: id, seriesId: acquisition.series_id, frame: state.frame };
+  if (usePreviewFrame && preview?.caseId === id && preview.seriesId === acquisition?.series_id && preview.frame === frame)
+    displayFrame(preview.image, frame);
+  if (authentication.enabled) showEntry("");
   $("case-menu").open = false;
   const url = new URL(location.href);
-  if (practice()) {
+  if (practice() && !authentication.enabled) {
     url.pathname = "/practice";
+    url.searchParams.delete("case");
+  } else if (id === importedCaseId) {
     url.searchParams.delete("case");
   } else {
     if (url.pathname === "/practice") url.pathname = "/";
     url.searchParams.set("case", id);
   }
   history.replaceState({}, "", url);
-  await refresh(epoch, true);
-  await caseList();
+  void loadPlotly().catch(() => {});
+  const openingNotice = acquisition ? "Opening angiogram…" : "Opening case…";
+  if (authentication.enabled) message(openingNotice);
+  try {
+    await refresh(epoch, !usePreviewFrame);
+    if (restorePractice && epoch === state.epoch && !disposed) await openPracticeWorkspace(usePreviewFrame);
+  } finally {
+    if (!disposed && epoch === state.epoch && $("notice").textContent === openingNotice) message();
+  }
+  if (!disposed && epoch === state.epoch && !practice()) await caseList();
 }
+
+function practiceSaveStatus(text, canRetry = false) {
+  $("practice-save-controls").hidden = false;
+  $("practice-save-status").textContent = text;
+  $("practice-save-status").title = text;
+  $("practice-retry-save").hidden = !canRetry;
+}
+
+async function openPracticeWorkspace(explicitFrame) {
+  const context = session.capture();
+  const { caseId, seriesId } = context;
+  try {
+    if (!explicitFrame) {
+      const latest = await practiceArchive.latest(caseId, seriesId);
+      session.assert(context);
+      if (latest.frame != null && latest.frame !== state.frame) await setFrame(latest.frame);
+      session.assert(context);
+    }
+    const record = await practiceArchive.open(caseId, seriesId, state.frame);
+    session.assert(context);
+    const saved = record.pending ?? record.saved;
+    if (saved) {
+      const toPoints = pairs => pairs.map(([x_px, y_px], i) => ({ seed_id:`seed-${i + 1}`, x_px, y_px }));
+      if (saved.points.length) {
+        const { createPracticePlan, measurePracticeTrace } = await import("./practice.mjs");
+        session.assert(context);
+        const points = toPoints(saved.points);
+        const profile = measurePracticeTrace(shownImage, points, saved.polarity);
+        state.practicePlan = createPracticePlan(profile, saved.plan);
+        state.practiceProfile = profile;
+        practicePolarity = saved.polarity;
+        annotations.commit({ owner:context, frame:record.frame, points });
+        linked.bind(profile);
+        $("practice-target-width").max = profile.maximumTarget;
+        $("practice-target-width").value = state.practicePlan.active.target ?? "";
+      }
+      if (saved.draft) annotations.restoreDraft(record.frame, toPoints(saved.draft));
+      $("practice-polarity").value = saved.draftPolarity;
+      $("practice-show-widening").checked = saved.showWidening !== false;
+    }
+    practiceWorkspace = record;
+    if (record.pending) practiceSaveStatus(record.error?.status === 409 ? "Saved work changed elsewhere" : "Changes pending",
+      record.error?.status !== 409);
+    else practiceSaveStatus(saved ? "Saved work restored" : "Auto-save on");
+  } catch (error) {
+    if (session.owns(context)) practiceSaveStatus("Saved work unavailable");
+  } finally {
+    if (session.owns(context)) {
+      state.practiceLoading = false;
+      render();
+      drawFrame(shownImage);
+    }
+  }
+}
+
+function savePracticeWorkspace() {
+  if (!practiceWorkspace || practiceWorkspace.frame !== state.frame) return;
+  const pair = ({ x_px, y_px }) => [x_px, y_px];
+  practiceArchive.save(practiceWorkspace, {
+    version: 1,
+    points: annotations.accepted?.points.map(pair) ?? [],
+    draft: annotations.draft?.points.map(pair) ?? null,
+    polarity: practicePolarity,
+    draftPolarity: $("practice-polarity").value,
+    plan: state.practicePlan?.snapshot() ?? null,
+    showWidening: $("practice-show-widening").checked,
+  });
+}
+
+$("practice-retry-save").addEventListener("click", () => {
+  if (practiceWorkspace) practiceArchive.retry(practiceWorkspace);
+});
 
 async function refresh(epoch, showReference = false) {
   if (!state.case || disposed || epoch !== state.epoch) return;
@@ -723,6 +1525,14 @@ function frameImage(index, foreground = true) {
   const path = seriesPath();
   return frameCache.request(index, async () => {
     session.assert(context);
+    if (context.caseId === importedCaseId) {
+      const controller = session.controller();
+      try {
+        const { image } = await readDicomFrame(practiceImport, index, controller.signal);
+        session.assert(context);
+        return image;
+      } finally { session.release(controller); }
+    }
     const blob = context.caseId === practiceCase.case_id
       ? await request("/practice/frame.png", {}, "", "image")
       : await request(path + "/frames/" + index, {}, "/api/v1", "image");
@@ -746,17 +1556,16 @@ async function loadFrame() {
   const frame = state.frame;
   const sequence = ++frameSequence;
   const current = () => session.owns(context) && sequence === frameSequence && frame === state.frame;
+  if (state.config.read_only) {
+    $("frame-message").textContent = "Loading frame…";
+    $("frame-message").hidden = false;
+  }
   try {
     const image = frameCache.peek(frame) || await frameImage(frame);
     if (!current()) return;
-    if (viewer.width !== image.naturalWidth) viewer.width = image.naturalWidth;
-    if (viewer.height !== image.naturalHeight) viewer.height = image.naturalHeight;
-    $("case-workspace").style.setProperty("--frame-aspect", String(viewer.width / viewer.height));
-    $("frame-message").hidden = true;
-    shownImage = image;
-    state.shownFrame = frame;
-    drawFrame(image);
-    const neighbors = [frame + 1, frame + 2, frame - 1].filter(index => index >= 0 && index < state.series.n_frames);
+    displayFrame(image, frame);
+    const neighbors = context.caseId === importedCaseId ? []
+      : [frame + 1, frame + 2, frame - 1].filter(index => index >= 0 && index < state.series.n_frames);
     frameCache.retainPrefetch(neighbors);
     for (const index of neighbors) frameImage(index, false).catch(() => {});
   } catch (error) {
@@ -773,6 +1582,16 @@ async function loadFrame() {
       "Frame unavailable. Select another frame."].filter(Boolean).join(" ");
     $("frame-message").hidden = false;
   }
+}
+
+function displayFrame(image, frame) {
+  if (viewer.width !== image.naturalWidth) viewer.width = image.naturalWidth;
+  if (viewer.height !== image.naturalHeight) viewer.height = image.naturalHeight;
+  $("case-workspace").style.setProperty("--frame-aspect", String(viewer.width / viewer.height));
+  $("frame-message").hidden = true;
+  shownImage = image;
+  state.shownFrame = frame;
+  drawFrame(image);
 }
 
 function draftLocked() {
@@ -820,6 +1639,7 @@ function setFrame(index, fromPlayback = false) {
 
 function drawFrame(image) {
   paintFrame(ink, image, viewport.display);
+  if ($("study-library").open) renderLibraryPreview(image);
   const legend = $("landmark-key");
   legend.hidden = true;
   if (!image) return;
@@ -983,6 +1803,19 @@ function render() {
   $("system-message").hidden = practice() || (!pollingInterrupted && (state.compute || (!serviceNotice && backgroundNotices.has("health"))));
   $("system-message").textContent = pollingInterrupted ? [pollingNotice, "Connection interrupted. Checking job status again automatically."].filter(Boolean).join(" ") : serviceNotice || "Analysis service temporarily unavailable.";
   $("case-workspace").hidden = !state.case;
+  document.body.toggleAttribute("data-practice-active", Boolean(practice() && state.case));
+  document.body.toggleAttribute("data-practice-fixed", Boolean(state.case && fixedPractice()));
+  const details = $("open-review-details");
+  if (fixedPractice()) {
+    details.removeAttribute("aria-haspopup");
+    details.setAttribute("aria-controls", "practice-inline-help");
+    details.setAttribute("aria-expanded", String(!$("practice-inline-help").hidden));
+  } else {
+    details.setAttribute("aria-haspopup", "dialog");
+    details.removeAttribute("aria-controls");
+    details.removeAttribute("aria-expanded");
+  }
+  if (state.config.synthetic_upstream) $("workspace-mode").textContent = practice() ? "Research practice" : "Synthetic review";
   if (!state.case) {
     $("header-identity").textContent = '';
     gallery.clear();
@@ -999,7 +1832,7 @@ function render() {
   $("analysis-version").textContent = `Analysis version ${record.analysis_version}`;
   $("archive").hidden = record.archived || practicing;
   $("archive").disabled = !writable() || practicing;
-  $("series").replaceChildren(...record.series.map(s => new Option(s.series_id, s.series_id)));
+  $("series").replaceChildren(...record.series.map((s, i) => new Option(artifactReview() ? `Angiogram ${i + 1}` : s.series_id, s.series_id)));
   $("series").value = series?.series_id || "";
   $("series").disabled = !record.series.length;
   $("acquisition-panel").hidden = practicing;
@@ -1034,13 +1867,14 @@ function render() {
   const indeterminate = b?.status === "Complete" && b.outcome?.status === "indeterminate";
   $("new-analysis").hidden = !indeterminate || tracing() || record.archived || running;
   $("new-analysis").disabled = !writable() || hashgateFailed();
-  $("result-title").textContent = practicing ? "Vessel width" : "Results";
+  $("result-title").textContent = practicing ? "Vessel width" : state.config.read_only ? "Measurements" : "Results";
+  $("practice-chart-empty").hidden = !fixedPractice() || practiceMeasured();
   $("result-label").hidden = (!practiceProfile && results?.outcome_status !== "partial" && !indeterminate) || tracing();
   $("result-label").textContent = practiceProfile ? Math.round(practiceProfile.coverage * 100) + "% edge coverage"
     : indeterminate ? "Indeterminate" : "Partial result";
   $("result-action").hidden = (Boolean(results || practiceProfile) && !tracing()) || running;
-  $("plot-empty").textContent = state.config.read_only ? "Review the supplied diameter or contrast profile. Analysis submission is unavailable in this demo."
-    : practicing ? "Width will be measured only between your first and last points."
+  $("plot-empty").textContent = practicing ? "Width will be measured only between your first and last points."
+    : artifactReview() ? "Review the supplied diameter or contrast profile. Analysis submission is unavailable in this demo."
     : unknownActive() ? "An existing job has no verified acquisition association. Waiting for its final status."
     : !series ? "Upload an angiogram to see results."
     : !checked() ? "Check the image before tracing."
@@ -1068,8 +1902,11 @@ function render() {
 
 function renderWorkstation() {
   if (!state.case) return;
+  if ($("study-library").open) renderLibraryPreview(shownImage);
   $("analysis-panel").classList.toggle("empty-practice-results", practice() && !practiceMeasured());
-  $("header-identity").textContent = `${state.case.label} · ${state.series?.series_id || 'No acquisition'}`;
+  $("header-identity").textContent = dicomPractice() ? `${state.case.label} · Frame ${state.frame + 1}`
+    : state.config.read_only ? state.case.label
+    : `${state.case.label} · ${state.series?.series_id || 'No acquisition'}`;
   $("acquisition-identity").textContent = practice() ? "Image measurements in pixels" : state.series ? `Acquisition ${state.series.series_id} · analysis v${state.case.analysis_version}` : 'No acquisition';
   const spacing = state.series?.pixel_spacing_mm;
   $("acquisition-metadata").textContent = [Array.isArray(spacing) && spacing.length === 2
@@ -1110,6 +1947,7 @@ function renderWorkstation() {
   if (practice()) gallery.clear();
   else gallery.render(state.case, state.series?.series_id, session.capture(),
     state.extraction ? { series_id: state.extraction.series_id, frame: state.extraction.reference_frame_index } : null);
+  renderDemoSteps();
 }
 
 for (const button of document.querySelectorAll('[data-stage]')) button.addEventListener('click', () => {
@@ -1171,7 +2009,7 @@ function updateLinked() {
   boundaryHandles?.sync();
   const value = linkedSamples().length ? linked.current : null;
   const panel = $("linked-panel");
-  panel.hidden = !value || !linked.persistent;
+  panel.hidden = !value || !linked.persistent || authentication.enabled;
   viewportLayout.refresh();
   $("plot-position").hidden = !value || state.view === "transit";
   if (value && practiceMeasured()) {
@@ -1230,7 +2068,7 @@ function updateLinked() {
     const axis = chart.data?.find(trace => trace.name === name)?.x;
     if (Array.isArray(axis) && value.arc >= axis[0] && value.arc <= axis.at(-1)) shapes.push({
       name: "linked-position", type: "line", xref: "x", yref: "paper", x0: value.arc, x1: value.arc,
-      y0: 0, y1: 1, line: { color: "#125891", width: 2, dash: linked.persistent === value ? "solid" : "dot" },
+      y0: 0, y1: 1, line: { color: authentication.enabled ? "#f3c777" : "#125891", width: 2, dash: linked.persistent === value ? "solid" : "dot" },
     });
   }
   const signature = JSON.stringify(shapes);
@@ -1271,8 +2109,8 @@ function renderResults(replot = true) {
   $("envelope").parentElement.hidden = !modifiable && !lever;
   $("result-meta").hidden = tracing() || !(residual || modifiable || lever);
   for (const tab of tabs) {
-    tab.hidden = practice();
     tab.disabled = practice() || tracing() || (tab.dataset.view === "results" ? !results : !extraction);
+    tab.hidden = practice() || Boolean(state.config.read_only && tab.disabled);
     tab.setAttribute("aria-pressed", String(tab.dataset.view === state.view));
   }
   const samples = Array.isArray(extraction?.transit_display?.samples) ? extraction.transit_display.samples : [];
@@ -1291,8 +2129,13 @@ function renderResults(replot = true) {
 function renderPracticeLanding() {
   const plan = state.practicePlan;
   const open = practicePlanning();
+  const fixed = fixedPractice();
   const selected = plan?.selected;
-  $("stent-card").hidden = !open;
+  $("open-image-comparison").hidden = !practiceMeasured() || !selected;
+  $("stent-card").hidden = !fixed && !open;
+  $("practice-plan-empty").hidden = !fixed || open;
+  $("stent-panel").hidden = fixed && !open;
+  if (!open) $("interval-caption").textContent = "";
   $("plan-stent").setAttribute("aria-expanded", String(open));
   $("plan-stent").textContent = open ? "Hide stent plan" : "Plan stent";
   $("interval-overlay-label").hidden = !practiceMeasured() || !(open || selected);
@@ -1318,9 +2161,13 @@ function renderPracticeLanding() {
   $("interval-caption").textContent = pixels(end - start) + " span";
   $("evaluation-status").textContent = Math.round(plan.coverage() * 100) + "% edge coverage in span";
   const suggestion = plan.suggestTarget();
-  $("practice-width-suggestion").textContent = suggestion
-    ? `Suggested ${pixels(suggestion.target)} · near P ${pixels(suggestion.proximal)} · near D ${pixels(suggestion.distal)}`
-    : "Need measurable vessel just outside both ends. Move the boundaries inward or extend your trace.";
+  const guidance = "Need measurable vessel just outside both ends. Move the boundaries inward or extend your trace.";
+  $("practice-suggested-target").textContent = suggestion
+    ? `Suggested ${pixels(suggestion.target)}`
+    : fixed ? "Move endpoints to measurable edges." : guidance;
+  const endpoints = suggestion ? ` · near P ${pixels(suggestion.proximal)} · near D ${pixels(suggestion.distal)}` : "";
+  $("practice-suggested-endpoints").textContent = endpoints;
+  $("practice-width-suggestion").title = suggestion ? endpoints.slice(3) : guidance;
   $("practice-use-width").hidden = !suggestion;
   $("practice-use-width").disabled = !writable();
   $("simulation-interval").hidden = !selected;
@@ -1329,16 +2176,23 @@ function renderPracticeLanding() {
     : record.spans.length + " stents";
   $("simulation-interval").textContent = selected ? "Simulated · " + describe(selected) : "";
   const picker = $("practice-stent-select");
-  picker.replaceChildren(...plan.stents.map(stent => new Option("Stent " + stent.id, String(stent.id))));
+  picker.replaceChildren(...plan.stents.map(stent => new Option(fixed ? String(stent.id) : "Stent " + stent.id, String(stent.id))));
   picker.value = String(plan.active.id);
   $("practice-remove-stent").disabled = plan.stents.length < 2 || !writable();
   const issue = plan.issue();
   $("simulate").disabled = !writable() || Boolean(issue);
   $("simulate").title = issue;
   $("simulation-field").hidden = !plan.simulations.length;
-  $("simulations").replaceChildren(new Option("Measured width only", ""), ...plan.simulations.map(item =>
-    new Option("Simulation " + item.id + " · " + describe(item), item.id)));
-  $("simulations").value = selected?.id ?? "";
+  const simulations = $("simulations");
+  simulations.replaceChildren(new Option("Measured width only", ""), ...plan.simulations.map(item => {
+    const name = "Simulation " + item.id;
+    const detail = name + " · " + describe(item);
+    const option = new Option(fixed ? name : detail, item.id);
+    if (fixed) option.title = detail;
+    return option;
+  }));
+  simulations.title = fixed && selected ? describe(selected) : "";
+  simulations.value = selected?.id ?? "";
   notices($("landing-notices"), issue ? [{ severity: "info", user_message: issue }] : []);
 }
 
@@ -1350,6 +2204,9 @@ function renderLanding() {
   $("landing-title").textContent = practicing ? "Practice stent plan" : "Landing / simulation";
   $("simulate").textContent = practicing ? "Simulate width" : "Simulate";
   if (practicing) return renderPracticeLanding();
+  $("practice-plan-empty").hidden = $("practice-inline-help").hidden = true;
+  $("stent-panel").hidden = false;
+  $("open-image-comparison").hidden = true;
   $("practice-overlay-key").hidden = true;
   const allowed = landingAvailable() && state.planOpen && !tracing();
   $("stent-card").hidden = !allowed;
@@ -1398,6 +2255,22 @@ function schedulePlot() {
   requestAnimationFrame(renderPlot);
 }
 
+function loadPlotly() {
+  if (window.Plotly) return Promise.resolve(window.Plotly);
+  if (!plotlyReady) plotlyReady = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "/assets/plotly.js";
+    script.onload = () => resolve(window.Plotly);
+    script.onerror = () => {
+      script.remove();
+      plotlyReady = undefined;
+      reject(new Error("The profile chart library could not be loaded."));
+    };
+    document.head.append(script);
+  });
+  return plotlyReady;
+}
+
 function intervalGeometryCompatible() {
   const geometryAxis = state.extraction?.vessel_geometry_display?.arc_length_mm;
   const resultAxis = state.results?.curve?.arc_length_mm;
@@ -1411,16 +2284,21 @@ function intervalGraphEligible() {
 
 let plotEvents = false;
 async function renderPlot() {
-  if (disposed) { Plotly.purge(chart); return; }
+  if (disposed) { window.Plotly?.purge(chart); return; }
   chartDirty = false;
   const context = session.capture();
   try {
     const { view, extraction, results, interval } = state;
+    const colors = getComputedStyle($("case-workspace"));
+    const plotColor = (name, fallback) => colors.getPropertyValue("--workstation-" + name).trim() || fallback;
+    const gridColor = plotColor("grid", "#dbe6e9");
     const selectedRecord = state.simulations.find(item => item.virtual_stent_id === state.simulatedId);
     const intervalIsSimulated = Boolean(selectedRecord && !state.planOpen);
     const displayedInterval = intervalIsSimulated ? selectedRecord.params : interval;
+    const violet = authentication.enabled ? "#c1a3f6" : "#8a4eab";
+    const amber = authentication.enabled ? "#f3c777" : "#c46000";
     const intervalStyle = { fillcolor: intervalIsSimulated ? '#8a4eab0a' : '#ec740014',
-      line: { color: intervalIsSimulated ? '#8a4eab' : '#c46000', width: 1, dash: intervalIsSimulated ? 'dash' : 'solid' } };
+      line: { color: intervalIsSimulated ? violet : amber, width: 1, dash: intervalIsSimulated ? 'dash' : 'solid' } };
     const isResults = view === "results" && !practice();
     const practiceSimulation = state.practicePlan?.selected;
     const showLegend = isResults || Boolean(practiceSimulation);
@@ -1434,7 +2312,7 @@ async function renderPlot() {
     $("transit-meta").hidden = true;
     const line = (name, x, y, color, hovertemplate, dash = "solid") => ({
       name, x, y, hovertemplate, type: "scatter", mode: "lines",
-      line: { color, width: 2.5, dash }, connectgaps: false,
+      line: { color: color === "#315d99" ? plotColor("curve", color) : color, width: 2.5, dash }, connectgaps: false,
     });
     if (tracing()) {
       chart.hidden = true;
@@ -1445,14 +2323,14 @@ async function renderPlot() {
       const { distance, widths } = state.practiceProfile;
       axisX = "Distance along trace (px)";
       axisY = "Vessel width (px)";
-      data.push(line("Measured width", distance, widths, "#08736b",
+      data.push(line("Measured width", distance, widths, fixedPractice() ? "#76b5f8" : "#08736b",
         "%{x:.1f} px along trace · %{y:.1f} px wide<extra></extra>"));
       const plan = state.practicePlan;
       if (practicePlanning()) {
         for (const stent of plan.stents) shapes.push({
           name: stent === plan.active ? "practice-proposed" : "practice-other-span",
           type: "rect", xref: "x", yref: "paper", x0: stent.interval.start, x1: stent.interval.end,
-          y0: 0, y1: 1, fillcolor: "#ec740014", line: { color: "#c46000", width: 1 }, layer: "below",
+          y0: 0, y1: 1, fillcolor: "#ec740014", line: { color: "#c46000", width: fixedPractice() ? 0 : 1 }, layer: "below",
         });
       }
       if (practiceSimulation) {
@@ -1500,7 +2378,7 @@ async function renderPlot() {
       if (diameter) {
         data.push(line("Diameter", geometry.arc_length_mm, diameter, "#315d99",
           $("display-precision").value === 'full' ? "%{x} mm · %{y} mm<extra></extra>" : "%{x:.2f} mm · %{y:.2f} mm<extra></extra>"));
-        note = `Anatomy overlay uses reference frame ${extraction.reference_frame_index}.`;
+        if (!state.config.read_only) note = `Anatomy overlay uses reference frame ${extraction.reference_frame_index}.`;
       } else note = "Diameter samples unavailable.";
     } else if (view === "transit" && extraction) {
       const transit = extraction.transit_display;
@@ -1517,20 +2395,25 @@ async function renderPlot() {
     if (view === "diameter" && intervalGraphEligible() && landingAvailable()) shapes.push({ type: "rect", xref: "x", yref: "paper",
       x0: displayedInterval.proximal_arc_mm, x1: displayedInterval.distal_arc_mm, y0: 0, y1: 1,
       ...intervalStyle, layer: "below" });
-    chart.hidden = !data.length;
     $("plot-note").textContent = note;
     $("plot-note").hidden = !note;
-    if (!data.length) return;
+    $("review-chart-empty").hidden = !artifactReview() || Boolean(data.length) || Boolean(note);
+    $("review-chart-empty").textContent = "No measurements are available for this angiogram.";
+    if (!data.length) { chart.hidden = true; return; }
+    const plotly = await loadPlotly();
+    session.assert(context);
+    chart.hidden = false;
     const height = matchMedia("(min-width: 1000px) and (min-height: 650px)").matches ? viewportLayout.sizes.main : state.planOpen ? 238 : 286;
     chart.style.height = height + 'px';
     const axisTitle = axisY === 'Normalized contrast intensity' && height < 200 ? 'Normalized <br>contrast <br>intensity' : axisY;
-    await window.Plotly.react(chart, data, {
+    await plotly.react(chart, data, {
       margin: { t: showLegend ? 35 : 10, l: 61, r: 18, b: 42 }, height, width: chart.clientWidth,
-      paper_bgcolor: "#fff", plot_bgcolor: "#f5fafa", font: { color: "#365460", size: 11 },
-      showlegend: showLegend, legend: { orientation: "h", x: 0, y: 1.2 },
-      xaxis: { title: { text: axisX }, fixedrange: true, gridcolor: "#dbe6e9",
+      paper_bgcolor: plotColor("paper", "#fff"), plot_bgcolor: plotColor("plot", "#f5fafa"), font: { color: plotColor("axis", "#365460"), size: 12 },
+      showlegend: showLegend, legend: { orientation: "h", x: 0, y: fixedPractice() ? 1 : 1.2,
+        yanchor: fixedPractice() ? "bottom" : undefined },
+      xaxis: { title: { text: axisX }, fixedrange: true, gridcolor: gridColor,
         range: data[0]?.x?.length ? [data[0].x[0], data[0].x.at(-1)] : undefined },
-      yaxis: { title: { text: axisTitle, font: axisTitle.includes('<br>') ? { size: 11 } : undefined }, fixedrange: true, showticklabels: !isResults, gridcolor: "#dbe6e9" },
+      yaxis: { title: { text: axisTitle, font: axisTitle.includes('<br>') ? { size: 11 } : undefined }, fixedrange: true, showticklabels: !isResults, gridcolor: gridColor },
       shapes, hovermode: "closest",
     }, { displayModeBar: false, responsive: true, displaylogo: false });
     if (!session.owns(context)) { chart.hidden = true; if (disposed) Plotly.purge(chart); else schedulePlot(); return; }
@@ -1600,6 +2483,7 @@ function updateInterval() {
 }
 
 function evaluateLanding() {
+  if (practicePlanning()) { savePracticeWorkspace(); return; }
   if (!landingEditable() || invalidLandingPreview) { invalidLandingPreview = false; return; }
   clearTimeout(landingTimer);
   const context = session.capture();
@@ -1689,6 +2573,7 @@ $("reset-interval").addEventListener("click", () => {
   if (practicePlanning()) {
     state.practicePlan.reset();
     updatePracticeInterval();
+    savePracticeWorkspace();
     return;
   }
   if (!initialInterval || !landingEditable()) return;
@@ -1710,6 +2595,7 @@ function syncAnnotations() {
   if (frame != null && frame !== state.frame) setFrame(frame);
   render();
   loadFrame();
+  savePracticeWorkspace();
 }
 
 function changeAnnotations(update) {
@@ -1731,6 +2617,7 @@ function renderAnnotations() {
   $("cancel-selection").hidden = !draft;
   $("cancel-selection").disabled = !marking;
   $("branch-options").hidden = practice();
+  $("practice-polarity-field").hidden = !dicomPractice();
   for (const id of ["seed-kind", "branch-group"]) $(id).disabled = !marking || practice();
   $("undo").disabled = !marking || !annotations.canUndo;
   $("redo").disabled = !marking || !annotations.canRedo;
@@ -1808,13 +2695,15 @@ $("upload").addEventListener("change", event => {
     await caseList();
   }, $("upload-notices"), "upload");
 });
-$("series").addEventListener("change", event => {
-  const series = state.case.series.find(item => item.series_id === event.target.value);
+function chooseAcquisition(id) {
+  const series = state.case?.series.find(item => item.series_id === id);
+  if (!series || series.series_id === state.series?.series_id) return;
   invalidateOperations();
   const epoch = ++state.epoch;
   resetSeries(series);
   act(() => refresh(epoch, true));
-});
+}
+$("series").addEventListener("change", event => chooseAcquisition(event.target.value));
 $("delete-series").addEventListener("click", () => act(async () => {
   await request(seriesPath(), { method: "DELETE" });
   const current = state.case.series.find(s => s !== state.series);
@@ -1903,24 +2792,28 @@ $("confirm-seeds").addEventListener("click", () => {
       session.assert(context);
       let profile;
       try {
-        profile = measurePracticeTrace(shownImage, body.vessel_seeds);
+        profile = measurePracticeTrace(shownImage, body.vessel_seeds, $("practice-polarity").value);
       } catch (error) {
         notices($("selection-notices"), [{ severity: "error", user_message: error.message }]);
         return;
       }
       annotations.commit({ owner: context, frame: body.frame_index, points: body.vessel_seeds });
+      practicePolarity = $("practice-polarity").value;
       state.practiceProfile = profile;
       state.practicePlan = createPracticePlan(profile);
       $("practice-show-widening").checked = true;
       state.planOpen = false;
       linked.bind(profile);
-      $("practice-target-width").value = "";
+      const suggestion = fixedPractice() ? state.practicePlan.suggestTarget() : null;
+      if (suggestion) state.practicePlan.setTarget(suggestion.target);
+      $("practice-target-width").value = suggestion?.target ?? "";
       $("practice-target-width").max = profile.maximumTarget;
       $("landing-notices").replaceChildren();
       $("simulation-notices").replaceChildren();
       state.hoveredArc = null;
       render();
       loadFrame();
+      savePracticeWorkspace();
       return;
     }
     pendingSelection = context;
@@ -2039,6 +2932,7 @@ function changePracticeStent(change) {
   $("practice-target-width").value = Number.isFinite(target) ? target : "";
   renderLanding();
   schedulePlot();
+  savePracticeWorkspace();
 }
 
 $("practice-add-stent").addEventListener("click", () => changePracticeStent(plan => plan.addStent()));
@@ -2050,6 +2944,8 @@ $("practice-target-width").addEventListener("input", event => {
   state.practicePlan.setTarget(event.target.value === "" ? null : event.target.valueAsNumber);
   renderLanding();
 });
+$("practice-target-width").addEventListener("change", savePracticeWorkspace);
+$("practice-polarity").addEventListener("change", savePracticeWorkspace);
 $("practice-use-width").addEventListener("click", () => {
   if (!practicePlanning() || !writable()) return;
   const suggestion = state.practicePlan.suggestTarget();
@@ -2057,14 +2953,156 @@ $("practice-use-width").addEventListener("click", () => {
   state.practicePlan.setTarget(suggestion.target);
   $("practice-target-width").value = suggestion.target;
   renderLanding();
+  savePracticeWorkspace();
 });
-$("practice-show-widening").addEventListener("change", () => drawFrame(shownImage));
+$("practice-show-widening").addEventListener("change", () => {
+  drawFrame(shownImage);
+  savePracticeWorkspace();
+});
+$("open-image-comparison").addEventListener("click", async () => {
+  const simulation = state.practicePlan?.selected;
+  if (!practiceMeasured() || !simulation || !shownImage) return;
+  const profile = state.practiceProfile;
+  const dialog = $("image-comparison");
+  const plot = $("comparison-chart");
+  const pane = $("practice-inline-comparison");
+  const inline = fixedPractice();
+  const image = shownImage;
+  const sequence = ++comparisonSequence;
+  const current = () => !disposed && sequence === comparisonSequence && (inline ? !pane.hidden : dialog.open);
+  let focusIndex = null;
+  const drawComparison = () => {
+    const measured = drawReference($("comparison-measured"), image);
+    const simulated = drawReference($("comparison-simulated"), image);
+    paintPracticeWidening(simulated, profile, simulation);
+    for (const context of [measured, simulated]) {
+      paintPracticeTrace(context, profile);
+      const center = profile.centerline[focusIndex];
+      if (!center) continue;
+      context.beginPath();
+      context.arc(...center, 5, 0, 2 * Math.PI);
+      context.strokeStyle = "#ffcc66";
+      context.lineWidth = 2;
+      context.stroke();
+    }
+  };
+  const showPoint = index => {
+    if (!current()) return;
+    focusIndex = index;
+    const before = profile.widths[index], after = simulation.widths[index];
+    const summary = $("comparison-summary");
+    if (Number.isFinite(before) && Number.isFinite(after)) {
+      summary.replaceChildren(...[
+        ["Measured width", `${measure(before, "px")} px`],
+        ["Simulated width", `${measure(after, "px")} px`],
+        ["Width gain", `${measure(after - before, "px")} px added`],
+        ["Along the trace", `${measure(profile.distance[index], "px")} px`],
+      ].map(([label, value]) => {
+        const metric = document.createElement("div");
+        const caption = document.createElement("span");
+        const reading = document.createElement("strong");
+        caption.textContent = label;
+        reading.textContent = value;
+        metric.append(caption, reading);
+        return metric;
+      }));
+    } else summary.textContent = "Choose a position on a width chart.";
+    drawComparison();
+    if (Number.isFinite(profile.distance[index])) {
+      const x = profile.distance[index];
+      const cursor = { type: "line", xref: "x", yref: "paper", x0: x, x1: x, y0: 0, y1: 1, line: { color: "#f1cb76", width: 1 } };
+      for (const chart of [plot, $("comparison-gain-chart")]) {
+        if (chart.layout) void window.Plotly.relayout(chart, { shapes: [cursor] }).catch(() => {});
+      }
+    }
+  };
+  let widestChange = null;
+  for (let i = 0; i < profile.widths.length; i++) {
+    if (profile.widths[i] !== null && (widestChange === null
+      || simulation.widths[i] - profile.widths[i] > simulation.widths[widestChange] - profile.widths[widestChange])) {
+      widestChange = i;
+    }
+  }
+  if (inline) {
+    pane.hidden = false;
+    renderDemoSteps();
+  } else if (!dialog.open) dialog.showModal();
+  showPoint(widestChange);
+  const comparedWidths = simulation.widths.map((width, index) => simulation.spans.some(({ interval }) =>
+    profile.distance[index] >= interval.start && profile.distance[index] <= interval.end) ? width : null);
+  const widthGain = comparedWidths.map((width, index) => Number.isFinite(width) && Number.isFinite(profile.widths[index])
+    ? width - profile.widths[index] : null);
+  const curve = (name, y, color, dash) => ({
+    name, x: profile.distance, y, type: "scatter", mode: "lines", line: { color, dash, width: 2 },
+    hovertemplate: "%{x:.1f} px along trace · %{y:.1f} px wide<extra>%{fullData.name}</extra>",
+  });
+  try {
+    const plotly = await loadPlotly();
+    if (!current()) return;
+    const gainPlot = $("comparison-gain-chart");
+    const layout = (element, axis, legend) => ({
+      height: element.clientHeight, margin: { l: inline ? 31 : 38, r: 10, t: legend && !inline ? 35 : 8, b: inline ? 29 : 35 },
+      paper_bgcolor: "#0f131c", plot_bgcolor: "#0f131c", font: { color: "#cbd7ee", size: 11 },
+      xaxis: { title: { text: "Distance (px)" }, fixedrange: true, gridcolor: "#293345",
+        range: [profile.distance[0], profile.distance.at(-1)] },
+      yaxis: { title: inline ? undefined : { text: axis }, nticks: inline ? 4 : undefined,
+        fixedrange: true, gridcolor: "#293345" },
+      showlegend: legend && !inline, legend: { orientation: "h", x: 0, y: 1, yanchor: "bottom", font: { size: 10 } },
+      hovermode: "closest",
+    });
+    const options = { displayModeBar: false, responsive: true, displaylogo: false };
+    await Promise.all([
+      plotly.react(plot, [
+        curve("Measured width", profile.widths, "#83b0ff", "solid"),
+        curve("Simulated width", comparedWidths, "#5ad7b0", "dash"),
+      ], layout(plot, "Width (px)", true), options),
+      plotly.react(gainPlot, [curve("Width gain", widthGain, "#5ad7b0", "solid")], layout(gainPlot, "Gain (px)", false), options),
+    ]);
+    if (!current()) return;
+    for (const chart of [plot, gainPlot]) {
+      chart.removeAllListeners("plotly_click");
+      chart.on("plotly_click", event => showPoint(event.points[0].pointIndex));
+    }
+    showPoint(focusIndex);
+  } catch {
+    if (current()) $("comparison-summary").textContent += " · Width chart unavailable";
+  }
+});
+function clearComparison() {
+  if (disposed) return;
+  comparisonSequence++;
+  window.Plotly?.purge($("comparison-chart"));
+  window.Plotly?.purge($("comparison-gain-chart"));
+  drawReference($("comparison-measured"), null);
+  drawReference($("comparison-simulated"), null);
+  $("comparison-summary").textContent = "";
+}
+
+function closeInlineComparison() {
+  const pane = $("practice-inline-comparison");
+  if (pane.hidden) return;
+  pane.hidden = true;
+  clearComparison();
+  renderDemoSteps();
+  viewportLayout.refresh();
+  schedulePlot();
+}
+
+$("image-comparison").addEventListener("close", clearComparison);
+$("back-from-comparison").addEventListener("click", event => {
+  if ($("practice-inline-comparison").hidden) return;
+  event.preventDefault();
+  closeInlineComparison();
+});
 $("simulate").addEventListener("click", () => {
   if (practice()) {
     if (!practicePlanning() || !writable()) return;
     const issue = state.practicePlan.simulate();
+    if (!issue) savePracticeWorkspace();
     notices($("simulation-notices"), issue ? [{ severity: "error", user_message: issue }] : []);
     renderLanding();
+    renderDemoSteps();
+    if (!$("practice-inline-comparison").hidden) $("open-image-comparison").click();
     schedulePlot();
     return;
   }
@@ -2076,7 +3114,13 @@ $("simulate").addEventListener("click", () => {
 $("simulations").addEventListener("change", event => {
   if (practice()) {
     state.practicePlan?.select(event.target.value);
+    savePracticeWorkspace();
     renderLanding();
+    renderDemoSteps();
+    if (!$("practice-inline-comparison").hidden) {
+      if (state.practicePlan?.selected) $("open-image-comparison").click();
+      else closeInlineComparison();
+    }
   } else state.simulatedId = event.target.value;
   schedulePlot();
 });
@@ -2092,7 +3136,7 @@ $("provenance").addEventListener("click", () => act(async () => {
   let fields, incomplete;
   if (practiceMeasured()) {
     fields = [
-      ["Image", "Bundled synthetic cine, frame 28 (zero-based)"],
+      ["Image", practiceImage("Bundled synthetic cine, frame 28 (zero-based)")],
       ["Method", "Image edge measurement along the manually traced segment"],
       ["Units", "Pixels"],
       ["Simulation", "Illustrative local widening"],
@@ -2133,7 +3177,7 @@ function downloadReport(blob, name) {
 $("report").addEventListener("click", () => act(async () => {
   if (practiceMeasured()) {
     const { distance, widths } = state.practiceProfile;
-    const report = { source: "Synthetic practice frame 28 (zero-based)", units: "px",
+    const report = { source: practiceImage("Synthetic practice frame 28 (zero-based)"), units: "px",
       trace: annotations.accepted.points, distance, measuredWidths: widths, simulations: state.practicePlan.simulations };
     downloadReport(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }), "practice-widths.json");
     return;
@@ -2180,13 +3224,37 @@ async function checkHealth() {
 async function initialize() {
   try {
     state.config = await request("/demo-config", undefined, "");
+    const requested = new URL(location.href).searchParams.get("case");
     if (!await authentication.start(state.config)) return;
     if (disposed || !authentication.ready) return;
+    if (authentication.enabled) {
+      document.body.dataset.authenticated = "true";
+      if (state.config.practice_archive) {
+        const { createPracticeWorkspaceArchive } = await import("./practice-workspace.mjs");
+        if (disposed) return;
+        const archiveRequest = createApiClient(createSession({ epoch:0 }), authenticationRequired, fetch, authentication);
+        practiceArchive = createPracticeWorkspaceArchive(archiveRequest, (record, text) => {
+          if (record === practiceWorkspace) practiceSaveStatus(text, Boolean(record.error && record.error.status !== 409));
+        });
+      }
+      document.body.toggleAttribute("data-practice-enabled", Boolean(state.config.practice_enabled));
+      if (state.config.practice_enabled) $("practice-inline-comparison").append($("comparison-content"));
+      for (const id of ["dashboard-practice-card", "cases-practice-card"]) $(id).hidden = !state.config.practice_enabled;
+      $("practice-new-case").hidden = !state.config.practice_archive;
+      $("case-menu-label").textContent = "Case options";
+      if (state.config.read_only) {
+        document.body.dataset.compactReview = "true";
+        $("review-details-acquisition").append($("acquisition-panel"), $("case-menu"), $("open-studies"));
+        $("review-details-notes").append($("capability-notice"), $("precheck-advisory"), $("landmark-key"), $("jobs"));
+      }
+      showEntry(requested ? "" : "dashboard", false);
+      renderDashboard();
+    }
     const bootContext = session.capture();
     $('capability-notice').textContent = state.config.capability_notice || '';
     $('capability-notice').hidden = !state.config.capability_notice;
-    $("workspace-mode").textContent = "Synthetic demo";
-    $("workspace-mode").hidden = !state.config.synthetic_mock;
+    $("workspace-mode").textContent = state.config.synthetic_upstream ? "Synthetic review" : "Synthetic demo";
+    $("workspace-mode").hidden = !state.config.synthetic_mock && !state.config.synthetic_upstream;
     const registry = authentication.enabled ? await request("/reason-codes")
       : (await Promise.all([request("/me"), request("/reason-codes")]))[1];
     session.assert(bootContext);
@@ -2196,9 +3264,14 @@ async function initialize() {
     $("developer").hidden = !testView;
     $("include-archived").disabled = false;
     $("create-case").hidden = Boolean(state.config.read_only);
+    if (authentication.enabled && !requested) {
+      void checkHealth();
+      await caseList();
+      return;
+    }
     await checkHealth();
     const cases = await caseList();
-    const requested = new URL(location.href).searchParams.get("case");
+    if (authentication.enabled && document.body.dataset.entry) return;
     const startInPractice = state.config.synthetic_mock && !requested
       && (!testView || location.pathname === "/practice");
     const initial = startInPractice ? practiceCase.case_id : requested || cases[0]?.case_id;
@@ -2219,6 +3292,8 @@ document.addEventListener("visibilitychange", () => {
   if (!authentication.enabled || !authentication.ready || disposed) return;
   surfaceSuspended = document.hidden;
   document.documentElement.dataset.session = 'pending';
+  $('auth-status').textContent = 'Verifying session…';
+  $('auth-gate').hidden = false;
   if (!document.hidden) void authentication.verify();
 }, { signal: viewerEvents.signal });
 window.addEventListener('pagehide', () => {
@@ -2237,17 +3312,10 @@ window.addEventListener('pagehide', () => {
 
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 
-// Background polling/playback never renews idle time. Foreground restoration is
-// concealed until a fresh server check; BFCache restoration reloads the shell.
+// A file picker or screenshot tool can blur a visible window. Revalidate on
+// focus without hiding it. Actual hidden-tab and BFCache transitions stay gated.
 window.addEventListener('focus', async () => {
-  if (!authentication.enabled || !authentication.ready || disposed) return;
+  if (!authentication.enabled || !authentication.ready || disposed || document.hidden) return;
   surfaceSuspended = false;
-  document.documentElement.dataset.session = 'pending';
   await authentication.verify();
-});
-window.addEventListener('blur', () => {
-  if (authentication.enabled && authentication.ready && !disposed) {
-    surfaceSuspended = true;
-    document.documentElement.dataset.session = 'pending';
-  }
 });

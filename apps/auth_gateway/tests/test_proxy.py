@@ -325,14 +325,16 @@ def test_upstream_redirect_is_not_followed_or_leaked(p):
 
 
 def test_mutation_timeout_is_unknown_and_never_retried(p):
-    reset_proxy(p,proxy_deadline=.3)
-    p.backend.delay=.8
+    # Native Windows TCP and PostgreSQL startup needs more room before the injected stall.
+    deadline, upstream_delay, bound = (1.6, 2.2, 3) if os.name == "nt" else (.3, .8, 1.5)
+    reset_proxy(p,proxy_deadline=deadline)
+    p.backend.delay=upstream_delay
     start=time.monotonic()
     r=p.client.post('/api/v1/cases',headers=p.headers(),json={'label':'Synthetic'})
-    assert r.status_code==503 and time.monotonic()-start<1.5
+    assert r.status_code==503 and time.monotonic()-start<bound
     assert r.json()['error']['code']=='SYSTEM.WORKSTATION_UNAVAILABLE'
     assert 'unknown' in r.json()['error']['message']
-    time.sleep(.85)
+    time.sleep(upstream_delay + .05)
     assert p.backend.calls==1
     p.backend.delay=0
     assert p.client.get('/api/v1/cases').json()['total']==1
@@ -349,22 +351,23 @@ def test_overall_deadline_includes_session_validation(p,monkeypatch):
     # Real HTTP and real session store; delay its real lookup without bypassing validation.
     import apps.auth_gateway.store as store
     original=store.Store.get
+    deadline, lookup_delay, bound = (.6, 1.1, 2.5) if os.name == "nt" else (.15, .3, 1)
     async def delayed(self,*args):
         import asyncio
-        await asyncio.sleep(.3)
+        await asyncio.sleep(lookup_delay)
         return await original(self,*args)
     monkeypatch.setattr(store.Store,'get',delayed)
-    reset_proxy(p,proxy_deadline=.15)
+    reset_proxy(p,proxy_deadline=deadline)
     start=time.monotonic()
     assert p.client.get('/api/v1/health').status_code==503
-    assert time.monotonic()-start<1
+    assert time.monotonic()-start<bound
     assert p.backend.calls==0
 
 
 @pytest.mark.parametrize('mode',['stall','broken','drip'])
 def test_failed_stream_closes_resources_without_fabricating_success(p,mode):
     case=create(p); p.backend.mode=mode
-    reset_proxy(p,proxy_deadline=.2)
+    reset_proxy(p,proxy_deadline=1.8 if os.name == "nt" else .2)
     with pytest.raises(httpx.RemoteProtocolError):
         with p.client.stream('GET','/api/v1/cases/'+case['case_id']+'/report') as r:
             assert r.status_code==200

@@ -52,6 +52,19 @@ test('image 401 invalidates current authentication even after case navigation', 
   h.state.epoch++; h.session.invalidate(); finish(new Response('{}', { status: 401 }));
   await assert.rejects(pending, StaleOperation); assert.equal(h.auth.ready, false); assert.equal(h.ended.length, 1);
 });
+test('a read denied during sign-out clears the workspace with the sign-out message', async () => {
+  let status, finish;
+  const h = harness({ onGate: (_state, message) => { status = message; } });
+  await h.auth.start(config);
+  h.auth.setRequest(() => new Promise((_, reject) => { finish = reject; }));
+  const signingOut = h.auth.logout();
+  h.auth.unauthorized({ payload: { message: 'Your session has expired.' } });
+  finish(new StaleOperation());
+  await signingOut;
+  assert.equal(h.auth.ready, false);
+  assert.equal(h.ended.length, 1);
+  assert.match(status, /Signed out of this workstation/);
+});
 test('prior authentication delayed response is rejected', async () => {
   const h = harness(); await h.auth.start(config); let finish;
   const client = createApiClient(h.session, () => {}, () => new Promise(resolve => finish = resolve), h.auth);

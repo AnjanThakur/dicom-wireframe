@@ -83,6 +83,11 @@ export function createAnnotationEditor(historyLimit = 50) {
     },
     reset() { accepted = null; cancel(); },
     commit(record) { accepted = record; cancel(); },
+    restoreDraft(frame, points) {
+      cancel();
+      draft = { frame, points };
+      points.forEach(point => used.add(pointKey(point)));
+    },
     select(key) {
       preview = null;
       selected = draft?.points.some(point => pointKey(point) === key) ? key : null;

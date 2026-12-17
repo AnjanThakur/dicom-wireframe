@@ -103,6 +103,11 @@ is configured as an optional conditional factor; enabling or requiring MFA for
 a user is a realm administration action and is not a production policy. No
 synthetic user is enrolled for TOTP in M1.
 
+The local Compose stack mounts the `cathlab` login theme and new realms select
+it on import. For a realm imported earlier, choose **cathlab** under **Realm
+settings → Themes → Login theme** after mounting the theme. The theme extends
+Keycloak’s templates and changes presentation only.
+
 ## Local verification probe
 
 `scripts/verify-oidc.mjs` is a local acceptance probe, **not gateway or product

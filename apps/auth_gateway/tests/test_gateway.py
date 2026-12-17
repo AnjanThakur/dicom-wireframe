@@ -217,12 +217,16 @@ def test_provider_failure_is_fail_closed_no_session_or_replay(h,mode):
 def test_postgres_connection_outage_fails_closed(h):
     from psycopg.conninfo import conninfo_to_dict, make_conninfo
     h.login()
+    original = h.settings
     params=conninfo_to_dict(h.dsn); params["port"]="1"
     h.settings=replace(h.settings,database_url=make_conninfo(**params))
     h.restart()
     r=h.client.get("/api/v1/me")
     assert r.status_code==503 and r.json()["error"]["code"]=="SYSTEM.WORKSTATION_UNAVAILABLE"
     assert h.client.get("/auth/login").status_code==503
+    h.settings = original
+    h.restart()
+    assert h.client.get("/api/v1/me").status_code == 200
 
 
 def test_auth_audit_logs_do_not_contain_sensitive_values(h,caplog):

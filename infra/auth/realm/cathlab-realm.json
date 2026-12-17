@@ -1,7 +1,8 @@
 {
   "realm": "cathlab",
-  "displayName": "CathLab local development",
-  "displayNameHtml": "CathLab local development",
+  "displayName": "CathLab",
+  "displayNameHtml": "CathLab",
+  "loginTheme": "cathlab",
   "enabled": true,
   "sslRequired": "none",
   "registrationAllowed": false,
@@ -147,7 +148,8 @@
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "http://127.0.0.1:8443/",
         "frontchannel.logout.session.required": "true",
-        "backchannel.logout.session.required": "true"
+        "backchannel.logout.session.required": "true",
+        "backchannel.logout.url": "http://gateway:8443/auth/backchannel-logout"
       },
       "fullScopeAllowed": true,
       "protocolMappers": [

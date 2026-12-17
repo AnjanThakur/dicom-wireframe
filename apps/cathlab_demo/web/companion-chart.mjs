@@ -22,7 +22,7 @@ export function createCompanionChart(chart, { owns, onArc }) {
     const g = snapshot.geometry;
     const diameter = sampledValues(g?.arc_length_mm, g?.diameter_mm);
     chart.hidden = !snapshot.visible || !diameter;
-    if (chart.hidden || !owns(snapshot.context)) return;
+    if (chart.hidden || !owns(snapshot.context) || !globalThis.Plotly) return;
     if (rendered === g && renderedPrecision === snapshot.full) { shapes(); return; }
     rendering = true;
     try {
@@ -55,6 +55,6 @@ export function createCompanionChart(chart, { owns, onArc }) {
       if (chart.data && !disposed) void Plotly.relayout(chart, { height, width: chart.clientWidth }).catch(() => {});
     },
     clear() { current = null; rendered = null; chart.hidden = true; signature = ''; },
-    dispose() { disposed = true; current = rendered = null; renderedPrecision = null; signature = ''; Plotly.purge(chart); },
+    dispose() { disposed = true; current = rendered = null; renderedPrecision = null; signature = ''; globalThis.Plotly?.purge(chart); },
   };
 }

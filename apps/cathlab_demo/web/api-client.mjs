@@ -32,14 +32,15 @@ export function createApiClient(session, onUnauthorized, fetcher = fetch, authen
     authentication?.prepare(url, method, headers);
     // FormData owns its multipart boundary; never supply a JSON content type.
     if (typeof FormData !== 'undefined' && options.body instanceof FormData) headers.delete('Content-Type');
-    const mutation = method !== 'GET' && method !== 'HEAD';
+    const mutation = method !== 'GET' && method !== 'HEAD' && responseType !== 'dicom-image';
     const key = `${prefix}${path}/${context.version}/${method}/${typeof options.body === 'string' ? options.body : ''}`;
     const controller = session.controller();
+    const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
     controllers.add(controller);
     const timer = setTimeout(() => controller.abort(), 15000);
     async function perform() {
       const response = await fetcher(url, { ...options, method, headers, credentials: 'same-origin',
-        redirect: 'error', signal: controller.signal });
+        redirect: 'error', signal });
       if (!response.ok) {
         const body = await response.json().catch(() => null);
         throw new RequestError(response, body, path, method);
@@ -47,6 +48,11 @@ export function createApiClient(session, onUnauthorized, fetcher = fetch, authen
       if (response.status === 204) return null;
       const contentType = response.headers.get('content-type') || '';
       if (responseType === 'image' && contentType.includes('image/png')) return response.blob();
+      if (responseType === 'dicom-image' && contentType.includes('image/png')) {
+        const frameCount = Number(response.headers.get('X-Frame-Count'));
+        if (Number.isInteger(frameCount) && frameCount > 0 && frameCount <= 300)
+          return { frameCount, blob: await response.blob() };
+      }
       if (['json', 'artifact'].includes(responseType) && contentType.includes('application/json')) {
         try {
           if (responseType === 'json') return await response.json();

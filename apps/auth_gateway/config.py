@@ -28,8 +28,10 @@ class Settings:
     idle_seconds: int = 900
     absolute_seconds: int = 28800
     transaction_seconds: int = 600
+    revalidation_seconds: int = 300
     upstream_origin: str = ""
     synthetic_upstream: bool = False
+    practice_archive: bool = False
     assertion_key_file: str = ""
     spool_directory: str = "/tmp"
     proxy_deadline: float = 12
@@ -62,6 +64,8 @@ class Settings:
             raise ValueError("Invalid role token source")
         if self.synthetic_upstream and not self.development:
             raise ValueError("Synthetic upstream is forbidden in production")
+        if self.practice_archive and not (self.development and self.synthetic_upstream and self.upstream_origin):
+            raise ValueError("Practice storage requires the local synthetic upstream")
         if self.upstream_origin:
             if not self.development or not self.synthetic_upstream:
                 raise ValueError("Only the explicitly synthetic development trust profile is implemented")
@@ -81,6 +85,8 @@ class Settings:
             raise ValueError("Production database requires verify-full TLS")
         if not (0 < self.idle_seconds <= self.absolute_seconds <= 28800 and 0 < self.transaction_seconds <= 600):
             raise ValueError("Invalid lifetime configuration")
+        if not 5 <= self.revalidation_seconds <= 300:
+            raise ValueError("Invalid provider revalidation interval")
 
     @classmethod
     def from_environment(cls):
@@ -93,6 +99,7 @@ class Settings:
             proxy_response_limit=int(os.environ.get("CLINICAL_RESPONSE_LIMIT", "134217728")),
             upstream_origin=os.environ.get("CLINICAL_UPSTREAM_ORIGIN", ""),
             synthetic_upstream=os.environ.get("CLINICAL_SYNTHETIC_UPSTREAM", "false")=="true",
+            practice_archive=os.environ.get("PRACTICE_ARCHIVE", "false")=="true",
             assertion_key_file=os.environ.get("CLINICAL_ASSERTION_KEY_FILE", ""),
             spool_directory=os.environ.get("CLINICAL_SPOOL_DIRECTORY", "/tmp"),
             public_origin=os.environ["GATEWAY_PUBLIC_ORIGIN"], issuer=os.environ["OIDC_ISSUER"],
@@ -104,4 +111,5 @@ class Settings:
             role_token=os.environ.get("OIDC_ROLE_TOKEN", "access_token"),
             idle_seconds=int(os.environ.get("GATEWAY_IDLE_SECONDS", "900")),
             absolute_seconds=int(os.environ.get("GATEWAY_ABSOLUTE_SECONDS", "28800")),
+            revalidation_seconds=int(os.environ.get("GATEWAY_REVALIDATION_SECONDS", "300")),
         )

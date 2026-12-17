@@ -32,7 +32,7 @@ function chartRange(page) {
 }
 
 async function chooseCase(page, label) {
-  await page.getByText("Cases", { exact: true }).click();
+  await page.locator("#case-menu > summary").click();
   await page.getByRole("button", { name: label, exact: true }).click();
   await expect(page.getByRole("heading", { name: label, exact: true })).toBeVisible();
 }
@@ -308,7 +308,47 @@ test("practice widening draws on the measured vessel and stays aligned when zoom
   await expect.poll(() => page.locator("#cine-chart").evaluate(plot => plot.data.length)).toBe(2);
   await overlay.check();
   expect(await purplePixels()).toEqual(beforeZoom);
+  await page.getByRole("button", { name: "Compare images" }).click();
+  const compareImages = page.getByRole("dialog", { name: "Stent comparison" });
+  await expect(compareImages.getByRole("heading", { name: "Measured vessel" })).toBeVisible();
+  await expect(compareImages.getByRole("heading", { name: "Simulated widening" })).toBeVisible();
+  await expect(page.locator("#comparison-summary")).toContainText(/px added/);
+  await expect.poll(() => page.locator("#comparison-chart").evaluate(plot => plot.data?.length)).toBe(2);
+  expect(await compareImages.evaluate(dialog => dialog.scrollHeight <= dialog.clientHeight + 1)).toBe(true);
+  await compareImages.getByRole("button", { name: "Close" }).click();
+  await expect(compareImages).toBeHidden();
   await page.locator("#simulations").selectOption("");
   await expect(comparison).toBeHidden();
   await expect.poll(async () => (await purplePixels()).length).toBe(0);
+});
+
+test("study browser previews a saved case and can open its workspace without page scrolling", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.route("**/api/v1/cases/case-0001", async route => {
+    const response = await route.fetch();
+    const record = await response.json();
+    record.series.push({ ...record.series[0], series_id: "ser-second" });
+    await route.fulfill({ response, json: record });
+  });
+  await page.route("**/api/v1/cases/case-0001/series/ser-second/frames/*", async route => {
+    const response = await route.fetch({ url: route.request().url().replace("/ser-second/", "/ser-0001/") });
+    await route.fulfill({ response });
+  });
+  await page.goto("/practice");
+  await page.getByRole("button", { name: "Studies", exact: true }).click();
+  const library = page.getByRole("dialog", { name: "Studies" });
+  await library.getByRole("button", { name: fixtureCase, exact: true }).click();
+  await expect(library.getByRole("heading", { name: fixtureCase, exact: true })).toBeVisible();
+  const acquisition = library.getByRole("combobox", { name: "Acquisition" });
+  await expect(acquisition).toHaveValue("ser-0001");
+  await acquisition.selectOption("ser-second");
+  await expect(acquisition).toHaveValue("ser-second");
+  await expect.poll(() => library.locator("#library-image").evaluate(canvas =>
+    canvas.getContext("2d").getImageData(200, 200, 1, 1).data[3])).toBe(255);
+  await library.getByRole("slider", { name: "Frame" }).fill("22");
+  await expect(library.locator("#library-frame-position")).toHaveText(/23 \/ /);
+  expect(await library.evaluate(dialog => dialog.scrollHeight <= dialog.clientHeight + 1)).toBe(true);
+  await library.getByRole("button", { name: "Open workspace" }).click();
+  await expect(library).toBeHidden();
+  await expect(page.getByRole("heading", { name: fixtureCase, exact: true })).toBeVisible();
 });

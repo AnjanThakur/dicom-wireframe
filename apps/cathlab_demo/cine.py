@@ -16,12 +16,7 @@ from .__main__ import plotly_bundle
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
 PACKAGE = ROOT / "cine_package"
-from .assets import REVIEW_FILES
-
-PRACTICE_FILES = {
-    "practice.mjs": "text/javascript", "profile.js": "text/javascript",
-}
-PRACTICE_FRAME = PACKAGE / "fixtures" / "oracle_spline_single" / "frames" / "frame_0028.png"
+from .assets import PRACTICE_FILES, PRACTICE_FRAME, REVIEW_FILES
 
 
 def validate_sign_in(value):

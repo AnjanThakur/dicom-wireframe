@@ -40,6 +40,7 @@ class Server:
         self.port = sock.getsockname()[1]
         self.origin = ("https" if cert else "http") + f"://127.0.0.1:{self.port}"
         cfg = uvicorn.Config(app, access_log=False, log_level="critical", proxy_headers=False, log_config=None,
+                             loop="asyncio:SelectorEventLoop" if os.name == "nt" else "asyncio",
                              ssl_certfile=str(cert) if cert else None, ssl_keyfile=str(key) if key else None, timeout_graceful_shutdown=2)
         self.server = uvicorn.Server(cfg)
         self.thread = threading.Thread(target=self.server.run,kwargs={"sockets":[sock]},daemon=True)
@@ -65,12 +66,16 @@ class FakeOIDC:
         self.key = RSAKey.generate_key(2048,parameters={"kid":"synthetic-signing"})
         self.other = RSAKey.generate_key(2048,parameters={"kid":"synthetic-signing"})
         self.codes = {}
+        self.refresh_credentials = {}
+        self.refreshes = 0
+        self.clock = time.time
         self.exchanges = 0
         self.logout_calls = 0
         self.sensitive = []
         self.received_verifier = None
         self.roles = ["operator","unapproved"]
         self.subject = "synthetic-subject"
+        self.sid = "synthetic-provider-session"
         self._routes()
 
     @property
@@ -122,18 +127,29 @@ class FakeOIDC:
             self.exchanges += 1
             if self.mode == "token_slow": await asyncio.sleep(5)
             body=parse_qs((await request.body()).decode())
-            p=self.codes.pop(body.get("code",[""])[0],None)
             expected="Basic "+base64.b64encode(b"synthetic-client:synthetic-client-secret").decode()
-            if not p or request.headers.get("authorization") != expected:
+            if request.headers.get("authorization") != expected:
+                return JSONResponse({"error":"invalid_client"},status_code=401)
+            if body.get("grant_type") == ["refresh_token"]:
+                if self.mode == "account_disabled":
+                    return JSONResponse({"error":"invalid_grant"},status_code=400)
+                credentials = self.refresh_credentials.pop(body.get("refresh_token", [""])[0], None)
+                if not credentials:
+                    return JSONResponse({"error":"invalid_grant"},status_code=400)
+                self.refreshes += 1
+                subject, sid = credentials
+                return self.refreshed_token(subject, sid)
+            p=self.codes.pop(body.get("code",[""])[0],None)
+            if not p:
                 return JSONResponse({"error":"invalid_grant"},status_code=400)
             verifier=body.get("code_verifier",[""])[0]
             challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
             self.received_verifier=verifier; self.sensitive.append(verifier)
             if challenge != p["code_challenge"] or body.get("redirect_uri",[""])[0] != p["redirect_uri"]:
                 return JSONResponse({"error":"invalid_grant"},status_code=400)
-            now=int(time.time())
+            now=int(self.clock())
             c={"iss":self.issuer,"sub":self.subject,"aud":"synthetic-client","iat":now,"exp":now+300,
-               "nonce":p["nonce"],"auth_time":now,"name":"Synthetic Operator","sid":"synthetic-provider-session"}
+               "nonce":p["nonce"],"auth_time":now,"name":"Synthetic Operator","sid":self.sid}
             ac={**c,"realm_access":{"roles":self.roles}}
             mode=self.mode
             if mode in {"issuer","audience","nonce"}: c[{"issuer":"iss","audience":"aud","nonce":"nonce"}[mode]]="wrong"
@@ -154,20 +170,36 @@ class FakeOIDC:
             if mode == "at_hash": c["at_hash"]="wrong"
             signed=self.sign(c,mode)
             self.sensitive.extend([access,signed])
-            return {"access_token":access,"id_token":signed,"token_type":"Bearer","expires_in":300}
+            return {"access_token":access,"id_token":signed,"token_type":"Bearer","expires_in":300,
+                    "refresh_token":self.next_refresh(self.subject, self.sid)}
 
         @self.app.post("/logout")
         def logout():
             self.logout_calls+=1
             return JSONResponse({},status_code=503 if self.mode == "logout_down" else 200)
 
+    def next_refresh(self, subject, sid):
+        credential = opaque()
+        self.refresh_credentials[credential] = (subject, sid)
+        self.sensitive.append(credential)
+        return credential
+
+    def refreshed_token(self, subject, sid):
+        now = int(self.clock())
+        claims = {"iss": self.issuer, "sub": subject, "aud": "synthetic-client", "iat": now,
+                  "exp": now + 300, "sid": sid, "realm_access": {"roles": self.roles}}
+        access = self.sign(claims)
+        return {"access_token": access, "id_token": access, "token_type": "Bearer",
+                "expires_in": 300, "refresh_token": self.next_refresh(subject, sid)}
+
 
 @pytest.fixture(scope="session")
 def database():
     dsn=os.environ["TEST_DATABASE_URL"]; owner=os.environ["TEST_MIGRATOR_URL"]
     from psycopg.conninfo import conninfo_to_dict
-    assert conninfo_to_dict(dsn)["dbname"] == "cine_auth_m2_test", "Refuse non-test database"
-    assert conninfo_to_dict(owner)["dbname"] == "cine_auth_m2_test"
+    test_database = conninfo_to_dict(dsn)["dbname"]
+    assert test_database in {"cine_auth_m2_test", "cine_auth_m2_test_browser"}, "Refuse non-test database"
+    assert conninfo_to_dict(owner)["dbname"] == test_database
     migrate(owner); migrate(owner)
     return dsn,owner
 
@@ -199,9 +231,10 @@ class Harness:
     def __init__(self, database, tls):
         self.dsn,self.owner=database; self.tls=tls
         with psycopg.connect(self.owner) as db:
-            db.execute("TRUNCATE gateway.sessions,gateway.login_transactions")
+            db.execute("TRUNCATE gateway.sessions,gateway.login_transactions,gateway.provider_logout_events")
         self.fake=FakeOIDC(); self.provider=Server(self.fake.app); self.fake.origin=self.provider.origin
         self.now=time.time()
+        self.fake.clock = lambda: self.now
         # Reserve a port before constructing canonical callback origin.
         sock=socket.socket(); sock.bind(("127.0.0.1",0)); port=sock.getsockname()[1]; sock.close()
         self.settings=Settings(public_origin=f"https://127.0.0.1:{port}",issuer=self.fake.issuer,

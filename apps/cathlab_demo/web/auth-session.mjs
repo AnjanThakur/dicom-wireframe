@@ -7,11 +7,15 @@ export function createAuthentication({ fetcher = fetch, onEnd, onIdentity, onNot
     ? new BroadcastChannel('cathlab-session') : null } = {}) {
   let enabled = false, ready = false, generation = 0, token = '', identity = null;
   let request, activityPending = false, lastActivity = -Infinity, verifying = null;
+  let revalidationTimer;
+  let logoutPending = false;
+  const signedOutMessage = 'Signed out of this workstation. Provider sign-out may be unavailable; verify the operator on your next sign-in.';
   const controllers = new Set();
   const capture = () => generation;
   const owns = value => value === generation;
   function end(message, broadcast = false) {
     generation++; ready = false; token = ''; identity = null;
+    clearTimeout(revalidationTimer);
     for (const controller of controllers) controller.abort();
     controllers.clear();
     onGate?.('closed', message);
@@ -52,10 +56,15 @@ export function createAuthentication({ fetcher = fetch, onEnd, onIdentity, onNot
           return false;
         }
         token = bootstrap.csrf_token; identity = Object.freeze(user); ready = true;
-        onIdentity?.(identity); onGate?.('ready'); return true;
+        onIdentity?.(identity); onGate?.('ready');
+        clearTimeout(revalidationTimer);
+        if (globalThis.document) revalidationTimer = setTimeout(() => {
+          if (!document.hidden && ready) void verify();
+        }, 30000);
+        return true;
       } catch (error) {
         if (!owns(epoch) || error instanceof StaleOperation) return false;
-        if (error.status === 401) end('Your session has ended. Sign in to continue.');
+        if (error.status === 401) end(logoutPending ? signedOutMessage : initial ? '' : 'Your session has ended. Sign in to continue.', logoutPending);
         else if (initial) end('Session verification is unavailable. Reload to try again.');
         else end('Session verification was interrupted. Reload to verify before continuing.');
         return false;
@@ -72,14 +81,15 @@ export function createAuthentication({ fetcher = fetch, onEnd, onIdentity, onNot
     finally { activityPending = false; }
   }
   async function logout() {
-    if (!ready) return;
+    if (!ready || logoutPending) return;
+    logoutPending = true;
     try {
       const result = await request('/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }, '');
       if (result?.status !== 'signed_out') throw new Error('Unconfirmed logout.');
-      end('Signed out of this workstation. Provider sign-out may be unavailable; verify the operator on your next sign-in.', true);
+      end(signedOutMessage, true);
     } catch (error) {
       if (ready) onNotice?.('Sign-out was not confirmed. Try again. If the connection was interrupted, the server may already have revoked this session.');
-    }
+    } finally { logoutPending = false; }
   }
   if (channel) channel.onmessage = event => {
     if (enabled && ['signed-out', 'sign-in'].includes(event.data?.type)) end('The session changed in another tab. Sign in or reload to continue.');
@@ -96,10 +106,15 @@ export function createAuthentication({ fetcher = fetch, onEnd, onIdentity, onNot
       if (!enabled) return;
       headers.delete('X-CSRF-Token');
       if (!ready) throw new StaleOperation();
-      if (!url.startsWith('/api/v1/') && !['/auth/activity', '/auth/logout'].includes(url)) throw new Error('Unsupported authenticated request.');
+      if (url === '/practice/frame.png' && method === 'GET') return;
+      const dicomFrame = method === 'POST' && /^\/practice\/dicom\/\d{1,3}$/.test(url);
+      const practiceWorkspace = ['GET', 'POST'].includes(method)
+        && /^\/practice\/archive\/case-[A-Za-z0-9_-]+\/practice-dicom-[a-f0-9]{32}\/workspace(\?frame=\d{1,3})?$/.test(url);
+      if (!dicomFrame && !practiceWorkspace && !url.startsWith('/api/v1/') && !['/auth/activity', '/auth/logout'].includes(url)) throw new Error('Unsupported authenticated request.');
       if (!['GET', 'HEAD'].includes(method)) headers.set('X-CSRF-Token', token);
     },
     unauthorized(error) {
+      if (logoutPending) { end(signedOutMessage, true); return; }
       const supplied = [error?.payload?.message, error?.payload?.remediation]
         .filter(value => typeof value === 'string' && value.trim()).join(' ');
       end(supplied || 'Your session has ended. Sign in to continue.', true);
@@ -114,6 +129,6 @@ export function createAuthentication({ fetcher = fetch, onEnd, onIdentity, onNot
       location.assign('/auth/login?return_to=' + encodeURIComponent(target.pathname + target.search));
     },
     suspend() { if (enabled) end('Verifying session. Reload to continue.'); },
-    close() { channel?.close(); for (const controller of controllers) controller.abort(); controllers.clear(); },
+    close() { clearTimeout(revalidationTimer); channel?.close(); for (const controller of controllers) controller.abort(); controllers.clear(); },
   };
 }

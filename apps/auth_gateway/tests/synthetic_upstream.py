@@ -18,9 +18,10 @@ from joserfc import jwt
 from joserfc.jwk import RSAKey
 from joserfc.jwt import JWTClaimsRegistry
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from apps.auth_gateway.assertions import ISSUER, AUDIENCE, TYPE, headers_digest
-from apps.auth_gateway.route_policy import canonical_path, match
+from apps.auth_gateway.route_policy import PRACTICE_WORKSPACE, canonical_path, match
 
 
 class TrustRejected(Exception): pass
@@ -39,10 +40,14 @@ class VerifiedProfile:
 
 
 class SyntheticUpstream:
-    def __init__(self,public_key,state_file,fixture_directory):
+    def __init__(self,public_key,state_file,fixture_directory, *, save_uploads=False):
         self.key=RSAKey.import_key(public_key)
         self.state_file=str(state_file)
         self.fixtures=Path(fixture_directory)
+        self.archive = None
+        if save_uploads:
+            from . import practice_archive
+            self.archive = practice_archive
         self.app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
         self.app.add_middleware(VerifiedProfile)
         self.calls=0; self.accepted=0; self.active_streams=0; self.cancelled_streams=0
@@ -51,6 +56,8 @@ class SyntheticUpstream:
         with self.connect() as db:
             db.execute("CREATE TABLE IF NOT EXISTS replay(jti TEXT PRIMARY KEY,expires REAL NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS cases(id TEXT PRIMARY KEY,owner TEXT NOT NULL,series TEXT NOT NULL,job TEXT NOT NULL)")
+            if self.archive:
+                self.archive.initialize(db)
         self.app.api_route("/{path:path}",methods=["GET","POST","DELETE","PATCH","PUT","HEAD","OPTIONS"])(self.handle)
 
     @contextmanager
@@ -93,13 +100,22 @@ class SyntheticUpstream:
         return json.loads((self.fixtures/name).read_text(encoding='utf-8'))
 
     def record(self,row):
+        saved_series = []
+        if self.archive:
+            with self.connect() as db:
+                saved_series = self.archive.series_for(db, row['id'])
+                practice_case = db.execute("SELECT * FROM practice_cases WHERE case_id=?", (row['id'],)).fetchone()
+            if practice_case:
+                return {'case_id':row['id'], 'label':practice_case['label'], 'derived_status':'empty',
+                        'archived':False, 'created_at':practice_case['created_at'], 'analysis_version':1,
+                        'series':saved_series, 'jobs':[], 'active_notices':[]}
         series=self.read_json('series_meta.json'); series.update(case_id=row['id'],series_id=row['series'])
         job={'job_id':row['job'],'case_id':row['id'],'type':'stage_a','status':'Complete','analysis_version':1,
              'created_at':'2026-12-09T10:00:00Z','reasons':[], 'outcome':{'status':'success',
                  'reason_codes':[], 'has_curve':False, 'has_residual':False, 'has_envelope':False}}
         return {'case_id':row['id'],'label':'Synthetic transport fixture','derived_status':'extraction_complete',
                 'archived':False,'created_at':'2026-12-09T10:00:00Z','analysis_version':1,
-                'series':[series],'jobs':[job],'active_notices':[]}
+                'series':[series, *saved_series],'jobs':[job],'active_notices':[]}
 
     def report(self):
         # Static supplied fixture arrays, unchanged in meaning; no computation.
@@ -113,8 +129,12 @@ class SyntheticUpstream:
 
     async def handle(self,request:Request):
         self.calls+=1
+        path=request.url.path
+        saving = self.archive and request.method == "POST" and re.fullmatch(r"/api/v1/cases/[^/]+/series", path)
+        route=match(path, bool(self.archive))
+        capture_limit = self.archive.UPLOAD_LIMIT if saving else 1024*1024
         try:
-            if not canonical_path(request.scope['raw_path']) or not match(request.url.path): raise TrustRejected()
+            if not canonical_path(request.scope['raw_path'], bool(self.archive)) or not route: raise TrustRejected()
             claims=self.verify(request)
             digest=hashlib.sha256(); body=bytearray(); count=0
             async with asyncio.timeout(12):
@@ -122,21 +142,33 @@ class SyntheticUpstream:
                     count+=len(chunk)
                     if count>501_048_576: raise TrustRejected()
                     digest.update(chunk)
-                    if len(body)+len(chunk)<=1024*1024: body.extend(chunk)
+                    if len(body)+len(chunk)<=capture_limit: body.extend(chunk)
             if digest.hexdigest()!=claims['body_sha256']: raise TrustRejected()
         except Exception:
             return self.error(503,'SYSTEM.WORKSTATION_UNAVAILABLE','Service identity verification failed.')
         request.state.trust_verified=True
         self.accepted+=1
         self.last_assertion=request.headers['x-cine-assertion']
-        self.receipts.append({'method':request.method,'target':claims['htu'],'subject':claims['sub'],'roles':claims['roles'],
-                              'headers':dict(request.headers),'body':bytes(body),'size':count,'sha256':digest.hexdigest()})
-        path=request.url.path
+        if not saving and route is not PRACTICE_WORKSPACE:
+            self.receipts.append({'method':request.method,'target':claims['htu'],'subject':claims['sub'],'roles':claims['roles'],
+                                  'headers':dict(request.headers),'body':bytes(body),'size':count,'sha256':digest.hexdigest()})
         with self.connect() as db:
-            if path=='/api/v1/cases' and request.method=='POST':
-                cid='case-'+uuid.uuid4().hex
-                db.execute('INSERT INTO cases(id,owner,series,job) VALUES (?,?,?,?)',(cid,claims['sub'],'ser-'+cid[5:],'job-'+cid[5:]))
-                row=db.execute('SELECT * FROM cases WHERE id=?',(cid,)).fetchone()
+            if route is PRACTICE_WORKSPACE:
+                result = self.practice_workspace(db, claims['sub'], request, body, count)
+            elif path=='/api/v1/cases' and request.method=='POST':
+                if self.archive:
+                    try:
+                        label = json.loads(body).get("label", "").strip()
+                    except (AttributeError, ValueError):
+                        label = ""
+                    if not 1 <= len(label) <= 100:
+                        return self.error(422, "UPLOAD.NOT_DICOM", "Enter a case label of 1–100 characters.")
+                    row = self.archive.add_case(db, claims['sub'], label)
+                    db.commit()
+                else:
+                    cid='case-'+uuid.uuid4().hex
+                    db.execute('INSERT INTO cases(id,owner,series,job) VALUES (?,?,?,?)',(cid,claims['sub'],'ser-'+cid[5:],'job-'+cid[5:]))
+                    row=db.execute('SELECT * FROM cases WHERE id=?',(cid,)).fetchone()
                 result=JSONResponse(self.record(row),status_code=201)
             elif path=='/api/v1/cases':
                 rows=db.execute('SELECT * FROM cases WHERE owner=?',(claims['sub'],)).fetchall()
@@ -151,9 +183,32 @@ class SyntheticUpstream:
                 if not row: return self.error(404,'RESOURCE.NOT_FOUND','Resource not found.')
                 if row['owner']!=claims['sub']: return self.error(403,'AUTHZ.NOT_OWNER','This case belongs to another operator.')
                 record=self.record(row)
-                if '/series/' in path and len(parts)>6 and parts[6]!=row['series']:
+                if saving:
+                    if count > capture_limit:
+                        return self.error(413, "UPLOAD.TOO_LARGE", "Choose a DICOM file up to 32 MiB.")
+                    try:
+                        dicom, frames, upload_hash = await run_in_threadpool(
+                            self.archive.read_upload, bytes(body), request.headers.get("content-type", ""))
+                    except OverflowError as error:
+                        return self.error(413, "UPLOAD.TOO_LARGE", str(error))
+                    except ValueError as error:
+                        return self.error(422, "UPLOAD.NOT_DICOM", str(error))
+                    series = self.archive.add_series(db, row['id'], dicom, frames, upload_hash)
+                    result = JSONResponse(series, status_code=201)
+                elif self.archive and len(parts) > 6 and parts[5] == "series" and parts[6].startswith(self.archive.SERIES_PREFIX):
+                    result = await self.saved_series(db, row['id'], parts, request.method)
+                elif self.archive and not row['series']:
+                    if request.method == "GET" and path.endswith("/series"):
+                        result = JSONResponse({"series": record["series"]})
+                    elif request.method == "GET" and path.endswith("/jobs"):
+                        result = JSONResponse({"jobs": []})
+                    elif request.method == "GET" and len(parts) == 5:
+                        result = JSONResponse(record)
+                    else:
+                        return self.error(404,'RESOURCE.NOT_FOUND','Resource unavailable for this practice case.')
+                elif '/series/' in path and len(parts)>6 and parts[6]!=row['series']:
                     return self.error(404,'RESOURCE.NOT_FOUND','Resource not found.')
-                if '/frames/' in path:
+                elif '/frames/' in path:
                     index=parts[-1]
                     if not index.isdigit() or not 0 <= int(index) < record['series'][0]['n_frames']:
                         return self.error(404,'RESOURCE.NOT_FOUND','Resource not found.')
@@ -199,6 +254,56 @@ class SyntheticUpstream:
         result.headers['Set-Cookie']='session=UNTRUSTED; Path=/'
         return result
 
+    def practice_workspace(self, db, subject, request, body, count):
+        _, _, _, case_id, series_id, _ = request.url.path.split("/")
+        case = db.execute("SELECT owner FROM cases WHERE id=?", (case_id,)).fetchone()
+        if case is None:
+            return self.error(404, "RESOURCE.NOT_FOUND", "This case is unavailable.")
+        if case["owner"] != subject:
+            return self.error(403, "AUTHZ.NOT_OWNER", "This case belongs to another operator.")
+        image = db.execute("SELECT metadata FROM practice_series WHERE id=? AND case_id=?", (series_id, case_id)).fetchone()
+        if image is None:
+            return self.error(404, "RESOURCE.NOT_FOUND", "This angiogram is unavailable.")
+        frame_count = json.loads(image["metadata"])["n_frames"]
+        if request.method == "GET":
+            frame = request.query_params.get("frame")
+            if frame is not None and (not frame.isascii() or not frame.isdigit() or len(frame) > 3 or int(frame) >= frame_count):
+                return self.error(422, "PRACTICE.INVALID_WORKSPACE", "Choose an available frame.")
+            return JSONResponse(self.archive.workspace(db, series_id, None if frame is None else int(frame)))
+        if request.method != "POST":
+            return Response(status_code=405)
+        try:
+            document = json.loads(body) if len(body) == count else None
+            frame, revision, state = document["frame"], document["revision"], document["state"]
+        except (ValueError, TypeError, KeyError):
+            return self.error(422, "PRACTICE.INVALID_WORKSPACE", "This trace could not be saved.")
+        if (type(frame) is not int or not 0 <= frame < frame_count or type(revision) is not int
+                or not 0 <= revision < 2**53 or not self.archive.valid_workspace(state)):
+            return self.error(422, "PRACTICE.INVALID_WORKSPACE", "This trace or stent plan could not be saved.")
+        result = self.archive.save_workspace(db, series_id, frame, revision, state)
+        if result is None:
+            return self.error(409, "PRACTICE.WORKSPACE_CHANGED", "This frame was changed in another session. Reopen it before saving.")
+        return JSONResponse(result)
+
+    async def saved_series(self, db, case_id, parts, method):
+        archived = db.execute("SELECT metadata FROM practice_series WHERE id=? AND case_id=?",
+                              (parts[6], case_id)).fetchone()
+        if archived and method == "GET":
+            metadata = json.loads(archived["metadata"])
+            if len(parts) == 7:
+                return JSONResponse(metadata)
+            if len(parts) == 9 and parts[7] == "frames" and parts[8].isdigit():
+                index = int(parts[8])
+                if index < metadata["n_frames"]:
+                    dicom = db.execute("SELECT dicom FROM practice_series WHERE id=? AND case_id=?",
+                                       (parts[6], case_id)).fetchone()["dicom"]
+                    try:
+                        image = await run_in_threadpool(self.archive.png, dicom, index)
+                    except ValueError as error:
+                        return self.error(422, "UPLOAD.CORRUPT_DICOM", str(error))
+                    return Response(image, media_type="image/png")
+        return self.error(404, "RESOURCE.NOT_FOUND", "Saved angiogram or frame unavailable.")
+
 
 def from_environment():
     if os.environ.get('SYNTHETIC_ENVIRONMENT')!='development': raise RuntimeError('Synthetic fixture cannot run in production')
@@ -210,7 +315,8 @@ def from_environment():
         db.execute('SELECT jti FROM replay LIMIT 0')
         db.execute('SELECT id FROM cases LIMIT 0')
     return SyntheticUpstream(json.loads(Path(os.environ['SYNTHETIC_ASSERTION_PUBLIC_KEY']).read_text(encoding='utf-8')),
-                             state,os.environ['SYNTHETIC_FIXTURE_DIRECTORY']).app
+                             state,os.environ['SYNTHETIC_FIXTURE_DIRECTORY'],
+                             save_uploads=os.environ.get("PRACTICE_ARCHIVE") == "true").app
 
 
 if __name__=='__main__':
