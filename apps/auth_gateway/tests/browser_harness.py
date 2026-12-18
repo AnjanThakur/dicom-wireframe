@@ -22,15 +22,19 @@ from .conftest import Server, FakeOIDC, database
 from .synthetic_upstream import SyntheticUpstream
 
 
-def practice_dicom(shift=8):
+def practice_dicom(shift=8, branch=False):
     import numpy as np
-    from PIL import Image
+    from PIL import Image, ImageDraw
     from pydicom.dataset import FileDataset, FileMetaDataset
     from pydicom.uid import ExplicitVRLittleEndian, XRayAngiographicImageStorage
     from apps.cathlab_demo.assets import PRACTICE_FRAME
 
     with Image.open(PRACTICE_FRAME) as image:
-        pixels = np.asarray(image.convert("L"))
+        frame = image.convert("L")
+    if branch:
+        ImageDraw.Draw(frame).line([(319, 202), (334, 215), (350, 231), (371, 250), (395, 267), (420, 282)],
+                                   fill=24, width=12, joint="curve")
+    pixels = np.asarray(frame)
     meta = FileMetaDataset()
     meta.TransferSyntaxUID = ExplicitVRLittleEndian
     meta.MediaStorageSOPClassUID = XRayAngiographicImageStorage
@@ -38,6 +42,13 @@ def practice_dicom(shift=8):
     record = FileDataset(None, {}, file_meta=meta, preamble=b"\0" * 128)
     record.Rows, record.Columns = pixels.shape
     record.NumberOfFrames = 2
+    record.CineRate = 15
+    if shift == 8:
+        record.PixelSpacing = ["0.23", "0.28"]
+        record.PixelSpacingCalibrationType = "GEOMETRY"
+    record.PresentationIntentType = "FOR PRESENTATION" if shift == 24 else "FOR PROCESSING"
+    record.PositionerPrimaryAngle = str(shift)
+    record.PositionerSecondaryAngle = "0"
     record.SamplesPerPixel = 1
     record.PhotometricInterpretation = "MONOCHROME2"
     record.BitsAllocated = record.BitsStored = 8
@@ -113,6 +124,7 @@ def main():
                 if save_uploads:
                     db.execute('DELETE FROM practice_workspaces')
                     db.execute('DELETE FROM practice_series')
+                    db.execute('DELETE FROM practice_case_archives')
                     db.execute('DELETE FROM practice_cases')
                 db.execute('DELETE FROM cases')
                 for subject, cid in [('operator-A','case-A'), ('operator-B','case-B')]:
@@ -139,7 +151,7 @@ def main():
                     elif action=='auth_fault': auth_faults[command['path']]=command; result={'ok':True}
                     elif action=='running': job_running[0]=command['value']; result={'ok':True}
                     elif action=='clear_faults': faults.clear(); auth_faults.clear(); backend.mode='valid'; backend.delay=0; result={'ok':True}
-                    elif action=='practice_dicom': result={'dicom': b64encode(practice_dicom(command.get('shift', 8))).decode('ascii')}
+                    elif action=='practice_dicom': result={'dicom': b64encode(practice_dicom(command.get('shift', 8), command.get('branch', False))).decode('ascii')}
                     elif action=='delay': backend.delay=command['seconds']; result={'ok':True}
                     elif action=='stream': backend.mode=command['mode']; result={'ok':True}
                     elif action=='stats':

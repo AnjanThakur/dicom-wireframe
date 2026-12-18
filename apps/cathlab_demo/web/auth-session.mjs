@@ -110,7 +110,11 @@ export function createAuthentication({ fetcher = fetch, onEnd, onIdentity, onNot
       const dicomFrame = method === 'POST' && /^\/practice\/dicom\/\d{1,3}$/.test(url);
       const practiceWorkspace = ['GET', 'POST'].includes(method)
         && /^\/practice\/archive\/case-[A-Za-z0-9_-]+\/practice-dicom-[a-f0-9]{32}\/workspace(\?frame=\d{1,3})?$/.test(url);
-      if (!dicomFrame && !practiceWorkspace && !url.startsWith('/api/v1/') && !['/auth/activity', '/auth/logout'].includes(url)) throw new Error('Unsupported authenticated request.');
+      const practiceQuality = method === 'GET'
+        && /^\/practice\/archive\/case-[A-Za-z0-9_-]+\/practice-dicom-[a-f0-9]{32}\/quality$/.test(url);
+      const practiceCaseManagement = method === 'POST'
+        && /^\/practice\/archive\/case-[A-Za-z0-9_-]+\/manage$/.test(url);
+      if (!dicomFrame && !practiceWorkspace && !practiceQuality && !practiceCaseManagement && !url.startsWith('/api/v1/') && !['/auth/activity', '/auth/logout'].includes(url)) throw new Error('Unsupported authenticated request.');
       if (!['GET', 'HEAD'].includes(method)) headers.set('X-CSRF-Token', token);
     },
     unauthorized(error) {
@@ -120,12 +124,21 @@ export function createAuthentication({ fetcher = fetch, onEnd, onIdentity, onNot
       end(supplied || 'Your session has ended. Sign in to continue.', true);
     },
     signIn() {
-      // The only login destination is the same-origin gateway. Query/hash data is
-      // not copied wholesale; preserve only the current case selection.
+      // Restore the selected acquisition using validated fields on the same-origin gateway.
       channel?.postMessage({ type: 'sign-in' });
       const target = new URL('/', location.origin);
-      const caseId = new URL(location.href).searchParams.get('case');
-      if (caseId) target.searchParams.set('case', caseId);
+      const current = new URL(location.href).searchParams;
+      const caseId = current.get('case');
+      if (caseId) {
+        target.searchParams.set('case', caseId);
+        const series = current.get('series') || '';
+        const frame = current.get('frame') || '';
+        if (/^[A-Za-z0-9._~-]{1,100}$/.test(series) && /^[1-9][0-9]{0,2}$/.test(frame) && Number(frame) <= 300) {
+          target.searchParams.set('series', series);
+          target.searchParams.set('frame', frame);
+        }
+        if (current.get('view') === 'review') target.searchParams.set('view', 'review');
+      }
       location.assign('/auth/login?return_to=' + encodeURIComponent(target.pathname + target.search));
     },
     suspend() { if (enabled) end('Verifying session. Reload to continue.'); },

@@ -6,10 +6,11 @@ from email.parser import BytesParser
 from hashlib import sha256
 import json
 import math
+import re
 import time
 from uuid import uuid4
 
-from apps.cathlab_demo.dicom_frames import MAX_BYTES, decode_grayscale, image_dimensions, render_png
+from apps.cathlab_demo.dicom_frames import MAX_BYTES, acquisition_metadata, decode_grayscale, image_dimensions, render_png
 
 
 UPLOAD_LIMIT = MAX_BYTES + 64 * 1024
@@ -23,6 +24,9 @@ def timestamp():
 def initialize(db):
     db.execute("""CREATE TABLE IF NOT EXISTS practice_cases(
         case_id TEXT PRIMARY KEY REFERENCES cases(id), label TEXT NOT NULL, created_at TEXT NOT NULL
+    )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS practice_case_archives(
+        case_id TEXT PRIMARY KEY REFERENCES practice_cases(case_id)
     )""")
     db.execute("""CREATE TABLE IF NOT EXISTS practice_series(
         id TEXT PRIMARY KEY, case_id TEXT NOT NULL REFERENCES cases(id),
@@ -82,6 +86,29 @@ def series_for(db, case_id):
         "SELECT metadata FROM practice_series WHERE case_id=? ORDER BY rowid", (case_id,))]
 
 
+def review_acquisition(db, case_id, series_id):
+    # Read a bounded header prefix only. Missing fields stay unverified.
+    fields = "metadata, substr(dicom, 1, 1048576) AS header"
+    selected = db.execute(f"SELECT {fields} FROM practice_series WHERE case_id=? AND id=?",
+                          (case_id, series_id)).fetchone()
+    if selected is None:
+        return None
+
+    def read(row):
+        return acquisition_metadata(row["header"], json.loads(row["metadata"])["n_frames"])
+
+    review = read(selected)
+    review["secondView"] = False
+    if review.get("angles"):
+        others = db.execute(f"SELECT {fields} FROM practice_series WHERE case_id=? AND id<>?", (case_id, series_id))
+        for row in others:
+            angles = read(row).get("angles")
+            if angles and angles != review["angles"]:
+                review["secondView"] = True
+                break
+    return review
+
+
 def png(dicom, index):
     return render_png(dicom, index, image_dimensions(dicom))
 
@@ -134,18 +161,121 @@ def valid_plan(plan):
                 and all(valid_span(span, True) for span in spans)):
             return False
     selected = plan.get("selected")
-    return selected is None or isinstance(selected, str) and selected in {str(i+1) for i in range(len(history))}
+    if selected is None:
+        return True
+    if not isinstance(selected, str) or selected not in {str(i+1) for i in range(len(history))}:
+        return False
+    record = history[int(selected) - 1]
+    return len(stents) == len(record) and all(
+        current["interval"] == prior["interval"] and current.get("target") == prior["target"]
+        and current["id"] == prior.get("id", current["id"]) for current, prior in zip(stents, record)
+    )
+
+
+def valid_branch(branch, main, confirmed):
+    if branch is None:
+        return True
+    if not isinstance(branch, dict) or not isinstance(main, list):
+        return False
+    anchor, points = branch.get("anchor"), branch.get("points")
+    return (type(anchor) is int and 0 <= anchor < len(main) and valid_points(points)
+            and (not confirmed or len(points) >= 2))
+
+
+def valid_wall_edits(edits):
+    if not isinstance(edits, list) or len(edits) > 101:
+        return False
+    if any(not isinstance(edit, list) or len(edit) != 3 or type(edit[0]) is not int
+           or not 0 <= edit[0] <= 100 or not all(bounded_number(delta, -36, 36) for delta in edit[1:])
+           for edit in edits):
+        return False
+    return [edit[0] for edit in edits] == sorted({edit[0] for edit in edits})
+
+
+def valid_paths(branches, main, confirmed):
+    if not isinstance(branches, list) or len(branches) > 16:
+        return None
+    sizes = {"main": len(main or [])}
+    for branch in branches:
+        if not isinstance(branch, dict) or not valid_revision(branch):
+            return None
+        id_, parent, anchor, points = (branch.get(key) for key in ("id", "parent", "anchor", "points"))
+        if (not isinstance(id_, str) or not re.fullmatch(r"side-[1-9][0-9]{0,8}", id_) or id_ in sizes
+                or not isinstance(parent, str) or parent not in sizes or type(anchor) is not int
+                or not 0 <= anchor < sizes[parent] or not valid_points(points)
+                or confirmed and (len(points) < 2 or branch.get("plan") is not None and not valid_plan(branch["plan"]))
+                or not valid_wall_edits(branch.get("wallEdits", []))):
+            return None
+        sizes[id_] = len(points)
+    return sizes
+
+
+def valid_revision(path):
+    revision = path.get("measurementId")
+    return revision is None or (isinstance(revision, str) and
+                                re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", revision) is not None)
 
 
 def valid_workspace(saved):
-    if not isinstance(saved, dict) or saved.get("version") != 1:
+    if not isinstance(saved, dict) or type(saved.get("version")) is not int or saved.get("version") != 1:
+        return False
+    if saved.get("algorithm") not in (None, "CathLab edge profile 2.0") or not valid_revision(saved):
         return False
     points, draft, plan = saved.get("points"), saved.get("draft"), saved.get("plan")
     if (not valid_points(points) or draft is not None and not valid_points(draft)
             or saved.get("polarity") not in ("dark", "bright")
             or saved.get("draftPolarity") not in ("dark", "bright")):
         return False
-    return (len(points) >= 6 and valid_plan(plan)) or (not points and plan is None)
+    if not valid_branch(saved.get("branch"), points, True) or not valid_branch(saved.get("draftBranch"), draft, False):
+        return False
+    paths = valid_paths(saved.get("branches", []), points, True)
+    draft_paths = valid_paths(saved.get("draftBranches", []), draft, False)
+    active = saved.get("activePath", "main")
+    comparison = saved.get("comparePath", "")
+    drawing = saved.get("drawingPath", "main")
+    if (paths is None or draft_paths is None or not isinstance(active, str) or active not in paths
+            or not isinstance(comparison, str) or comparison and (comparison == active or comparison not in paths)
+            or not isinstance(drawing, str) or draft is not None and drawing not in draft_paths):
+        return False
+    parts = saved.get("traceParts", {"splits": [], "view": 0})
+    if not isinstance(parts, dict):
+        return False
+    splits, view = parts.get("splits"), parts.get("view")
+    # The practice profile has 101 samples. Only interior indices divide it.
+    if (not isinstance(splits, list) or len(splits) > 99
+            or not all(type(index) is int and 0 < index < 100 for index in splits)
+            or splits != sorted(set(splits)) or type(view) is not int
+            or not 0 <= view <= (len(splits) + 1 if splits else 0) or splits and not points):
+        return False
+    edits = saved.get("wallEdits", [])
+    if not valid_wall_edits(edits):
+        return False
+    return (len(points) >= 6 and valid_plan(plan)) or (not points and plan is None and not edits)
+
+
+def fits_image(saved, rows, columns):
+    """Constrain archived geometry to its source image, including nested branches."""
+    for draft in (False, True):
+        points = saved.get("draft" if draft else "points") or []
+        branches = saved.get("draftBranches" if draft else "branches", [])
+        legacy = saved.get("draftBranch" if draft else "branch")
+        if legacy:
+            branches = [*branches, legacy]
+        for path in [{"points": points, "plan": None if draft else saved.get("plan")}, *branches]:
+            if any(x >= columns or y >= rows for x, y in path["points"]):
+                return False
+            plan = path.get("plan")
+            if plan is None:
+                continue
+            if draft or not valid_plan(plan):
+                return False
+            for group in [plan["stents"], *plan["simulations"]]:
+                ids = [span.get("id", i + 1) for i, span in enumerate(group)]
+                if any(type(value) is not int or not 1 <= value < 2**53 for value in ids) or len(ids) != len(set(ids)):
+                    return False
+                if any(span.get("target") is not None and not 1.5 <= span["target"] <= min(rows, columns) for span in group):
+                    return False
+    return True
 
 
 def save_workspace(db, series_id, frame, revision, saved):

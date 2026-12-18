@@ -7,6 +7,7 @@ PRACTICE_FRAME = Path(__file__).resolve().parent / "cine_package" / "fixtures" /
 
 REVIEW_FILES = {
     "auth-session.mjs": "text/javascript",
+    "navigation-trail.mjs": "text/javascript",
     "session.mjs": "text/javascript", "api-client.mjs": "text/javascript",
     "extraction-display.mjs": "text/javascript", "result-integrity.mjs": "text/javascript",
     "cine-playback.mjs": "text/javascript", "frame-cache.mjs": "text/javascript",

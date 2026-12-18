@@ -118,3 +118,21 @@ test("retains missing values and checks the coverage of each stent separately", 
   assert.equal(result[73], null);
   assert.throws(() => simulatePlan(profile, [supported, unsupported]), /visible vessel edges/);
 });
+
+test("seeded reference preserves exact repeated measurements and quantifies translation sensitivity", t => {
+  for (const contrast of [9, 68]) {
+    const image = vesselImage(contrast);
+    const baseline = analyzeProfile(trace, image, "dark");
+    const repeats = Array.from({ length: 3 }, () => analyzeProfile(trace, image, "dark"));
+    for (const repeat of repeats) assert.deepEqual(repeat, baseline);
+    const shifts = [[0,1], [0,-1], [1,0], [-1,0]].map(([dx,dy]) =>
+      analyzeProfile(trace.map(([x,y]) => [x+dx,y+dy]), image, "dark").widths);
+    const deltas = baseline.widths.flatMap((width,i) => Number.isFinite(width)
+      && shifts.every(run => Number.isFinite(run[i]))
+      ? [Math.max(...shifts.map(run => Math.abs(run[i] - width)))] : []);
+    assert.ok(deltas.length > 90);
+    assert.ok(Math.abs(baseline.widths[50] - 4.4) < 0.6);
+    t.diagnostic(JSON.stringify({ contrast, reference: baseline.reference, throat: baseline.widths[50],
+      supported: deltas.length, maxShift: Math.max(...deltas) }));
+  }
+});

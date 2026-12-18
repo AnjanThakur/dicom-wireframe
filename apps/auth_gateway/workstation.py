@@ -4,6 +4,7 @@ Clinical data remains behind the authenticated proxy. This module does not impor
 the standalone server, geometric prototype or shared clinical mock.
 """
 import asyncio
+import json
 from pathlib import Path
 from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
@@ -36,11 +37,11 @@ def install(app, settings, require_session, check_csrf):
         return FileResponse(WEB / filename, media_type=assets[filename])
 
     if practice_enabled:
-        from apps.cathlab_demo.dicom_frames import MAX_BYTES, image_dimensions, render_png
+        from apps.cathlab_demo.dicom_frames import MAX_BYTES, acquisition_metadata, image_dimensions, render_png
 
         def render_frame(data, index):
             dimensions = image_dimensions(data)
-            return render_png(data, index, dimensions), dimensions[2]
+            return render_png(data, index, dimensions), dimensions[2], acquisition_metadata(data, dimensions[2])
 
         def import_error(status, message):
             return JSONResponse({"error": {"code": "PRACTICE.DICOM", "message": message}}, status_code=status)
@@ -66,10 +67,12 @@ def install(app, settings, require_session, check_csrf):
             except (TimeoutError, ClientDisconnect):
                 return import_error(408, "The file did not finish loading. Try again.")
             try:
-                png, count = await run_in_threadpool(render_frame, data, index)
+                png, count, review = await run_in_threadpool(render_frame, data, index)
             except ValueError as error:
                 return import_error(422, str(error))
-            return Response(png, media_type="image/png", headers={"X-Frame-Count": str(count)})
+            return Response(png, media_type="image/png", headers={
+                "X-Frame-Count": str(count), "X-DICOM-Review": json.dumps(review),
+            })
 
     @app.get('/demo-config')
     def config():

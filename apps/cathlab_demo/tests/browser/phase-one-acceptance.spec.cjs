@@ -68,7 +68,7 @@ test('S01 full normal-mode synthetic workflow with the shipped HTTP backend', as
   await expect(page.locator('#confirm-seeds')).toBeDisabled();
   for (const n of [0, 1, 15, 16, 17, 42, 85, 86, 16]) {
     await frame(page, n);
-    await expect(page.locator('#frame-readout')).toHaveText(n + ' / 86');
+    await expect(page.locator('#frame-readout')).toHaveText((n + 1) + ' of 87');
   }
   await waitForImage(page);
   const first = seed.vessel_seeds[0];
@@ -318,12 +318,12 @@ test('UC02 scrubs all 87 positions with asynchronous image requests', async ({ p
       input.value = index;
       input.dispatchEvent(new Event('input'));
       return document.querySelector('#frame-readout').textContent;
-    }, n)).toBe(n + ' / 86');
+    }, n)).toBe((n + 1) + ' of 87');
   }
   await expect.poll(() => loaded.size).toBe(87);
   await waitForImage(page);
   await page.locator('#reference-frame').click();
-  await expect(page.locator('#frame-readout')).toHaveText('16 / 86');
+  await expect(page.locator('#frame-readout')).toHaveText('17 of 87');
 });
 
 test('UC03 checks typed branch grouping and renders accepted server echo instead of draft coordinates', async ({ page }) => {

@@ -77,14 +77,14 @@ test('UC07 Stage V uses the same real stage, elapsed and terminal display', asyn
 
 test('UC02 canonical zero-based indices and missing-frame recovery', async ({ page }) => {
   const m = await setup(page); await m.open();
-  await expect(page.locator('#frame-readout')).toHaveText('16 / 86');
+  await expect(page.locator('#frame-readout')).toHaveText('17 of 87');
   for (const index of [0, 86]) {
     const response = page.waitForResponse(r => r.url().endsWith('/frames/' + index) && r.ok());
     await scrub(page, index); await response;
-    await expect(page.locator('#frame-readout')).toHaveText(index + ' / 86');
+    await expect(page.locator('#frame-readout')).toHaveText((index + 1) + ' of 87');
   }
   await page.locator('#reference-frame').click();
-  await expect(page.locator('#frame-readout')).toHaveText('16 / 86');
+  await expect(page.locator('#frame-readout')).toHaveText('17 of 87');
   await page.route('**/frames/42', route => reject(route, 404, 'RESOURCE.NOT_FOUND', 'Synthetic frame missing.'));
   await scrub(page, 42);
   await expect(page.locator('#frame-message')).toContainText('Synthetic frame missing.');

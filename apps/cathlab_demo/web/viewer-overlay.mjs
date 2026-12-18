@@ -1,5 +1,5 @@
 import { landmarksAtPixels, pixelPoint, validAxis } from "./extraction-display.mjs";
-import { pointKey } from "./annotation-editing.mjs";
+import { pointKey, practicePaths, practicePointPath } from "./annotation-editing.mjs";
 
 function dot(ink, x, y, color, radius) {
   ink.beginPath();
@@ -20,7 +20,7 @@ function label(ink, text, x, y, font, fill, stroke) {
   ink.fillText(text, x, y);
 }
 
-export function paintOverlay(ink, { width, height, geometry, marks, accepted, hoveredArc, selected }) {
+export function paintOverlay(ink, { width, height, geometry, marks, accepted, hoveredArc, selected, branches, labeledPaths }) {
   if (Array.isArray(geometry?.centerline_px)) {
     ink.beginPath();
     let connected = false;
@@ -51,8 +51,21 @@ export function paintOverlay(ink, { width, height, geometry, marks, accepted, ho
       ink.strokeStyle = '#125891'; ink.lineWidth = 2; ink.stroke();
     }
   }
+  const model = branches?.length ? practicePaths({ points: marks, branches }) : null;
   let vesselNumber = 0;
+  if (model && !accepted) {
+    for (const { path } of model.paths.slice(1)) {
+      ink.beginPath();
+      ink.moveTo(path[0].x_px, path[0].y_px);
+      for (const marker of path.slice(1)) ink.lineTo(marker.x_px, marker.y_px);
+      ink.strokeStyle = "#b14508";
+      ink.lineWidth = 2;
+      ink.stroke();
+    }
+  }
+  const junctions = model?.paths.filter(path => labeledPaths?.includes(path.id)).map(path => path.anchorKey) ?? [];
   for (const marker of marks) {
+    if (model && labeledPaths && !labeledPaths.includes(practicePointPath(marker)) && !junctions.includes(pointKey(marker))) continue;
     if (selected === pointKey(marker)) {
       ink.beginPath();
       ink.arc(marker.x_px, marker.y_px, 8.5, 0, 2 * Math.PI);
@@ -63,18 +76,21 @@ export function paintOverlay(ink, { width, height, geometry, marks, accepted, ho
       ink.lineWidth = 2.5;
       ink.stroke();
     }
-    dot(ink, marker.x_px, marker.y_px, marker.role ? "#ffbd83" : accepted ? "#6aebd5" : "#fff2a7", 4);
-    const text = marker.role ? `B${marker.branch_group_id.split("-").at(-1)}` : String(++vesselNumber);
-    label(ink, text, marker.x_px + 6, marker.y_px - 4, "bold 12px Segoe UI, sans-serif", "#101c25", "#f9ffff");
+    const important = selected === pointKey(marker) || junctions.includes(pointKey(marker))
+      || marker === marks[0] || marker === marks.at(-1);
+    dot(ink, marker.x_px, marker.y_px, marker.role ? "#ffbd83" : accepted ? "#6aebd5" : "#fff2a7", important ? 4 : accepted ? 3 : 2);
+    const text = model?.labels.get(pointKey(marker)) ?? (!marker.role
+      ? String(++vesselNumber) : `B${marker.branch_group_id.split("-").at(-1)}`);
+    if (important) label(ink, text, marker.x_px + 6, marker.y_px - 4, "bold 12px Segoe UI, sans-serif", "#101c25", "#f9ffff");
   }
   return landmarks;
 }
 
-export function paintPracticeTrace(ink, profile) {
+export function paintPracticeTrace(ink, profile, wall = "#159b8e", center = "#08736b") {
   for (const [points, color, width] of [
-    [profile.boundaries.map(pair => pair?.[0]), "#159b8e", 1],
-    [profile.boundaries.map(pair => pair?.[1]), "#159b8e", 1],
-    [profile.centerline, "#08736b", 2],
+    [profile.boundaries.map(pair => pair?.[0]), wall, 1],
+    [profile.boundaries.map(pair => pair?.[1]), wall, 1],
+    [profile.centerline, center, 2],
   ]) {
     ink.beginPath();
     let connected = false;

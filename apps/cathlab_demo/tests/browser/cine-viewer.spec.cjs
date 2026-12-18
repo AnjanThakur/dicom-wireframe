@@ -4,7 +4,7 @@ const geometry = require('../../cine_package/fixtures/oracle_spline_single/extra
 const canvas = page => page.locator('#viewer');
 const surface = page => page.locator('#viewer-surface');
 const play = page => page.locator('#play-cine');
-const frameIndex = async page => Number((await page.locator('#frame-readout').textContent()).split(' / ')[0]);
+const frameIndex = async page => Number((await page.locator('#frame-readout').textContent()).split(' of ')[0]) - 1;
 const scrub = (page, frame) => page.locator('#frame').evaluate((input, value) => {
   input.value = value;
   input.dispatchEvent(new Event('input'));
@@ -16,7 +16,7 @@ const setAdjustment = (page, id, value) => page.locator(id).evaluate((input, val
 const setTool = (page, tool) => page.locator('[data-viewer-tool="' + tool + '"]').click();
 const freezePlaybackClock = async page => {
   await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
-  await page.clock.pauseAt(new Date('2026-01-01T00:00:01Z'));
+  await page.clock.pauseAt(new Date('2026-01-01T00:00:15Z'));
 };
 const pixel = (page, point = { x_px: 256, y_px: 256 }) => canvas(page).evaluate((el, { x_px, y_px }) =>
   [...el.getContext('2d').getImageData(Math.round(x_px), Math.round(y_px), 1, 1).data], point);
@@ -70,8 +70,8 @@ test('play, pause, speed, frame buttons, end and replay follow acquisition FPS',
   m.cases.A.series[0].fps = 10;
   await m.open();
   await ready(page);
-  await expect(page.locator('#cine-fps')).toHaveText('87 frames · 10 fps');
-  await expect(page.locator('#viewer-reference')).toHaveText('Reference frame 16');
+  await expect(page.locator('#cine-fps')).toHaveText('87 frames · 10 fps · 1.60 s');
+  await expect(page.locator('#viewer-reference')).toHaveText('Reference frame 17');
   await page.clock.install();
   await play(page).click();
   await page.clock.fastForward(320);
@@ -89,11 +89,11 @@ test('play, pause, speed, frame buttons, end and replay follow acquisition FPS',
   const stepped = await frameIndex(page);
   await page.locator('#next-frame').click();
   expect(await frameIndex(page)).toBe(stepped + 1);
-  await expect(page.locator('#viewer-reference')).toHaveText('Reference frame 16');
+  await expect(page.locator('#viewer-reference')).toHaveText('Reference frame 17');
   await scrub(page, 84);
   await play(page).click();
   await page.clock.fastForward(300);
-  await expect(page.locator('#frame-readout')).toHaveText('86 / 86');
+  await expect(page.locator('#frame-readout')).toHaveText('87 of 87');
   await expect(play(page)).toHaveText('Play');
   await expect(page.locator('#next-frame')).toBeDisabled();
   await play(page).click();
@@ -101,7 +101,7 @@ test('play, pause, speed, frame buttons, end and replay follow acquisition FPS',
   await play(page).click();
   await page.locator('#reference-frame').click();
   await expect(page.locator('#landmark-key')).toBeVisible();
-  await expect(page.locator('#frame-readout')).toHaveText('16 / 86');
+  await expect(page.locator('#frame-readout')).toHaveText('17 of 87');
 });
 
 for (const fps of [null, -1]) test(`missing or invalid FPS (${fps}) keeps manual navigation available`, async ({ page }) => {
@@ -112,7 +112,7 @@ for (const fps of [null, -1]) test(`missing or invalid FPS (${fps}) keeps manual
   await expect(page.locator('#cine-fps')).toHaveText('87 frames · Frame rate unavailable');
   await surface(page).focus();
   await page.keyboard.press('ArrowRight');
-  await expect(page.locator('#frame-readout')).toHaveText('17 / 86');
+  await expect(page.locator('#frame-readout')).toHaveText('18 of 87');
   await expect(page.locator('#landmark-key')).toBeHidden();
 });
 
@@ -143,22 +143,22 @@ test('slow playback cannot show a mislabeled image and a seek supersedes it', as
   await freezePlaybackClock(page);
   await play(page).evaluate(button => button.click());
   await page.clock.runFor(126);
-  await expect(page.locator('#frame-readout')).toHaveText('25 / 86');
-  await expect(page.locator('#frame-message')).toHaveText('Loading frame…');
-  expect((await pixel(page))[3]).toBe(0);
+  await expect(page.locator('#frame-readout')).toHaveText('26 of 87');
+  await expect(page.locator('#frame-message')).toHaveText('Loading frame 26 · showing frame 25');
+  expect((await pixel(page))[3]).toBe(255);
   await scrub(page, 30);
   await ready(page);
   await expect(play(page)).toHaveText('Play');
   delayed.resolve();
   await page.clock.fastForward(350);
-  await expect(page.locator('#frame-readout')).toHaveText('30 / 86');
+  await expect(page.locator('#frame-readout')).toHaveText('31 of 87');
   expect(await pixel(page)).not.toEqual([255, 0, 0, 255]);
   await page.locator('#next-frame').click();
   await expect(page.locator('#frame-message')).toContainText('This frame is unavailable.');
   expect((await pixel(page))[3]).toBe(0);
   await page.locator('#next-frame').click();
   await ready(page);
-  await expect(page.locator('#frame-readout')).toHaveText('32 / 86');
+  await expect(page.locator('#frame-readout')).toHaveText('33 of 87');
 });
 
 test('acquisition and case navigation stop playback and page cleanup removes its work', async ({ page }) => {
@@ -172,7 +172,7 @@ test('acquisition and case navigation stop playback and page cleanup removes its
   await page.clock.fastForward(200);
   await page.locator('#series').selectOption('s2');
   await expect(play(page)).toHaveText('Play');
-  await expect(page.locator('#frame-readout')).toHaveText('0 / 86');
+  await expect(page.locator('#frame-readout')).toHaveText('1 of 87');
   await page.clock.fastForward(500);
   expect(await frameIndex(page)).toBe(0);
   await m.switch('B');
@@ -302,8 +302,8 @@ test('zoom and pan gestures add no seeds and transformed clicks submit original 
   await expect(play(page)).toBeDisabled();
   await expect(page.locator('#frame')).toBeDisabled();
   await scrub(page, 17);
-  await expect(page.locator('#frame-readout')).toHaveText('16 / 86');
-  await expect(page.locator('#viewer-reference')).toHaveText('Draft locked to frame 16');
+  await expect(page.locator('#frame-readout')).toHaveText('17 of 87');
+  await expect(page.locator('#viewer-reference')).toHaveText('Draft locked to frame 17');
   await page.locator('#confirm-seeds').click();
   await expect.poll(() => m.cases.A.analysis_version).toBe(2);
   const body = m.hits.find(hit => hit.path.endsWith('/vessel-selection')).body;
@@ -379,8 +379,8 @@ test('display controls leave source PNG and annotations intact and expanded exit
   const transform = await canvas(page).evaluate(el => getComputedStyle(el).transform);
   await page.locator('#viewer-expand').click();
   await expect(page.locator('#viewer-dialog')).toBeVisible();
-  await expect(page.locator('#frame-readout')).toHaveText('16 / 86');
-  await expect(page.locator('#viewer-reference')).toHaveText('Reference frame 16');
+  await expect(page.locator('#frame-readout')).toHaveText('17 of 87');
+  await expect(page.locator('#viewer-reference')).toHaveText('Reference frame 17');
   await shownLandmark(page, landmark);
   expect(await element.evaluate(el => el === document.querySelector('#viewer-dialog #viewer'))).toBe(true);
   await capture(page, 'expanded');

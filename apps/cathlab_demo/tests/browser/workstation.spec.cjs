@@ -68,7 +68,7 @@ test('compact measurements and transit stepping retain supplied identities and e
   await expect(page.locator('#sample-previous')).toBeDisabled();
   await page.locator('#sample-next').click();
   await expect(page.locator('#transit-sample')).toHaveValue('1');
-  await expect(page.locator('#linked-fields')).toContainText(extraction.transit_display.samples[1].sample_id);
+  await expect(page.locator('#linked-fields')).toContainText('Sample arc fraction · ' + extraction.transit_display.samples[1].arc_fraction);
   await page.locator('#sample-previous').click();
   await expect(page.locator('#transit-sample')).toHaveValue('0');
   await page.locator('#stage-planning').click();
@@ -118,7 +118,7 @@ test('thumbnail paging is bounded and delayed acquisition previews cannot cross 
   await m.switch('B'); held.resolve();
   await expect(page.locator('.acquisition')).toHaveCount(1);
   await expect(page.locator('.acquisition')).toContainText('b1');
-  await expect(page.locator('.acquisition img')).toHaveAttribute('alt','Acquisition b1 frame 0');
+  await expect(page.locator('.acquisition img')).toHaveAttribute('alt','b1 frame 1');
   await expect(page.locator('.acquisition')).not.toContainText('s1');
 });
 

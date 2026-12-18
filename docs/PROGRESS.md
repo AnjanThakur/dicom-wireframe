@@ -593,3 +593,47 @@ With the local practice archive enabled, **New case** creates an operator-owned 
 The signed-in desktop practice viewer now gives the chart the full right pane and anchors the stent controls in a 180-pixel strip beneath it. The chart and controls keep their positions when switching between Analyze and Compare. Live Chromium verification covered 1917×910, 1440×900, 1280×720, and 1024×650, with neither page scrolling nor an internal stent-control scrollbar in the tested workflow.
 
 Saved DICOM workspaces now auto-save accepted traces, draft edits, stent plans and simulation history by angiogram and frame. Reopening a saved angiogram previews its most recently edited frame. Browser verification restored a draft in a fresh session and recovered two simulations after a later sign-in. Image tools sit under the angiogram, and validation messages use a reserved row below the stent controls. Ordinary window blur leaves visible work in place. A hidden tab gates restoration on session verification and shows a verification message.
+
+The Cases screen now shows recorded DICOM timing, presentation intent and available positioner angles. The built-in practice sample includes labeled High certainty and Abstain examples after trace analysis. Live browser checks at 1024×650 and 1440×900 confirmed that both examples preserve the fixed panes. Abstain disables Review landing while the manual stent simulation and comparison remain available. Uploaded images display physiology as unavailable until an approved backend supplies a result.
+
+The signed-in practice chart can split one analyzed trace at selected width samples. Whole trace and individual parts share the chart holder and the original distance coordinate. Compare follows the selected part, and the control strip remains fixed. Browser checks covered three parts, chart selection, a live stent-handle drag in a part, and restoring the split and selected part after reopening an archived angiogram.
+
+## Assisted practice tracing and landing review
+
+- A local image-guided path proposal uses ordered anchors on one reference frame. The operator reviews the proposal and confirms it with **Analyze**. Weak proposals leave the manual marks available.
+- **Edit walls** changes a local measured cross-section and blends the change into adjacent samples. Apply updates the profile and retains stent inputs. Earlier simulations used a different baseline and are cleared. Corrections are included in the saved practice workspace and width export.
+- Image-side and graph-side landing handles edit the same interval. Width dips are geometric review candidates with measurable neighboring widths. The comparison menu identifies saved simulations by peak simulated width gain.
+- DICOM with an explicit geometry or fiducial calibration supplies a projected width and trace distance for the selected sample. The practice graph and stent inputs remain in pixels. Projection calibration does not establish 3-D geometry or patient-specific physiology.
+
+### Inline wall close-up
+
+Edit walls is an optional toolbar action after analysis. It focuses the selected measured sample at 4× in the existing angiogram panel. Two separated 40-pixel handles point to the measured edges. The chart and previous/next buttons navigate samples. Cancel discards the draft, and either exit restores the prior image view.
+
+Chromium exercised drag, cancel, and apply in the practice suite. The authenticated synthetic DICOM case confirmed that the image, chart, toolbar, and stent controls retain their bounds at 1024×650 with no added scrolling or dialog.
+
+### Junction-based practice traces
+
+The branch begins at an existing numbered point and adds its own numbered marks. The main path can continue before or after marking the branch. Analyze measures each route independently on the same frame, shows both width profiles, and keeps planning on the full main vessel. Draft and accepted branch points save under the same angiogram and frame.
+
+Chromium measured separate 1–20 and 5–5.10 paths in a synthetic fork. Authenticated synthetic DICOM tests verified two displayed width profiles, fixed pane dimensions, restored branch measurements, and preserved main-vessel stent history.
+
+### Multiple practice paths and graph selection
+
+The tracing editor can start a branch at a selected point on any path. Draw on selects where new marks go. Assisted tracing, wall corrections, stent intervals, target widths, and simulation history are available independently on the selected vessel. Removing a draft branch also removes its attached children, and Undo restores them.
+
+Active vessel selects the path for the editing and stent controls. Compare with adds one second full-width graph without changing the active plan. The practice archive stores the junctions, path-specific plans and wall corrections, and both graph selections. Older single-branch archives are accepted.
+
+### In-app Back and Forward
+The header exposes Back and Forward across Dashboard, Cases, angiogram review, analysis and comparison. Existing modal screens carry the same controls while open. Case selection and the preview frame are restored when revisiting the worklist. Returning to a practice acquisition restores the trace and stent state through its existing workspace path.
+
+### Research workstation review
+
+The workstation now keeps the selected acquisition, frame, trace and simulation inputs together. The research path blocks spans with missing or tracked widths, presents translation sensitivity, and exports the selected geometry with annotated images. See [workstation review](WORKSTATION_REVIEW.md) for evidence and scope.
+
+### Practice chart layout
+
+The width chart uses space previously reserved for repeated instructions and empty feedback. Desktop comparison places the two fitted images in a narrow left column and aligns the width and gain plots to their right.
+
+### Training cine and case management
+
+The signed-in worklist opens the chosen synthetic cine frame in the same trace, width and comparison workspace as imported DICOMs. Back and Forward navigate screens, selected acquisitions and opened panels. The chosen simulation and trace edits remain attached to the frame. New case, rename, archive and restore are available for operator-owned saved cases.

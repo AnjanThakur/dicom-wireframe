@@ -1,6 +1,7 @@
 """Bounded grayscale DICOM decoding for the local practice tools."""
 
 import io
+from math import isfinite
 
 import numpy as np
 from PIL import Image
@@ -15,6 +16,55 @@ IMAGE_TAGS = [
     "Rows", "Columns", "NumberOfFrames", "PhotometricInterpretation",
     "SamplesPerPixel", "BitsAllocated",
 ]
+REVIEW_TAGS = [
+    "CineRate", "FrameTime", "FrameTimeVector", "PresentationIntentType",
+    "PositionerPrimaryAngle", "PositionerSecondaryAngle",
+    "PixelSpacing", "PixelSpacingCalibrationType",
+]
+
+
+def acquisition_metadata(data, frame_count):
+    """Read descriptive DICOM fields. Clinical adequacy is backend-owned."""
+    try:
+        header = dcmread(io.BytesIO(data), stop_before_pixels=True, specific_tags=REVIEW_TAGS)
+    except (InvalidDicomError, OSError, ValueError, EOFError):
+        return {}
+
+    def number(name):
+        try:
+            value = float(getattr(header, name, None))
+            return value if isfinite(value) else None
+        except (TypeError, ValueError):
+            return None
+
+    frame_time = number("FrameTime")
+    cine_rate = number("CineRate")
+    timing = None
+    if frame_count > 1:
+        if "FrameTimeVector" in header:
+            timing = "per_frame"
+        elif frame_time is not None and frame_time > 0 and isfinite(1000 / frame_time):
+            timing, cine_rate = "interval", 1000 / frame_time
+        elif cine_rate is not None and cine_rate > 0:
+            timing = "reported"
+    primary = number("PositionerPrimaryAngle")
+    secondary = number("PositionerSecondaryAngle")
+    intent = str(getattr(header, "PresentationIntentType", ""))
+    method = str(getattr(header, "PixelSpacingCalibrationType", ""))
+    try:
+        spacing = [float(value) for value in header.PixelSpacing]
+    except (AttributeError, TypeError, ValueError):
+        spacing = []
+    calibration = None
+    if method in {"GEOMETRY", "FIDUCIAL"} and len(spacing) == 2 and all(isfinite(x) and x > 0 for x in spacing):
+        calibration = {"method": method, "row_mm": spacing[0], "column_mm": spacing[1]}
+    return {
+        "calibration": calibration,
+        "timing": timing,
+        "fps": cine_rate if timing in {"interval", "reported"} else None,
+        "angles": [primary, secondary] if primary is not None and secondary is not None else None,
+        "intent": intent if intent in {"FOR PRESENTATION", "FOR PROCESSING"} else None,
+    }
 
 
 def image_dimensions(data):

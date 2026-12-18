@@ -102,14 +102,15 @@ test('TIC and landmark selection use spatial fractions and are suppressed during
   const m = await setup(page); await m.open();
   await page.locator('#landmark-key summary').click();
   await page.locator('#landmark-key button').first().click();
-  await expect(page.locator('#linked-fields')).toContainText(geometry.landmarks[0].landmark_id);
+  await expect(page.locator('#linked-fields')).toContainText('proximal reference');
+  await expect(page.locator('#linked-fields')).not.toContainText(geometry.landmarks[0].landmark_id);
   await page.locator('#result-details summary').click();
   await page.locator('[data-view="transit"]').click();
   await page.locator('#transit-sample').selectOption('1');
-  await expect(page.locator('#linked-fields')).toContainText(extraction.transit_display.samples[1].sample_id);
+  await expect(page.locator('#linked-fields')).toContainText('Sample arc fraction · ' + extraction.transit_display.samples[1].arc_fraction);
   await expect(page.locator('#linked-fields')).toContainText('Sample arc fraction');
   await page.locator('#cine-chart').evaluate(el => el.emit('plotly_click', { points: [{ x: 3 }] }));
-  await expect(page.locator('#linked-fields')).toContainText(extraction.transit_display.samples[1].sample_id);
+  await expect(page.locator('#linked-fields')).toContainText('Sample arc fraction · ' + extraction.transit_display.samples[1].arc_fraction);
   await page.locator('#edit-selection').click();
   await expect(page.locator('#linked-panel')).toBeHidden();
 });

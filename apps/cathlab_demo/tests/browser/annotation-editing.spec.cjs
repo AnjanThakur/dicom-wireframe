@@ -105,7 +105,7 @@ test('selection, single-drag history, deletion and branch edits preserve ordered
   await expect(page.locator('#frame')).toBeEnabled();
   await page.locator('#next-frame').click();
   await page.locator('#undo').click();
-  await expect(page.locator('#frame-readout')).toHaveText('16 / 86');
+  await expect(page.locator('#frame-readout')).toHaveText('17 of 87');
   await expect(page.locator('#frame')).toBeDisabled();
   await expect(page.locator('#play-cine')).toBeDisabled();
   await confirm(page).click();

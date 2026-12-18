@@ -3,28 +3,38 @@ import { pixelPoint } from "./extraction-display.mjs";
 
 const fitted = () => ({ zoom: 1, panX: 0, panY: 0 });
 
-export function attachViewer({ canvas, surface, pane, dialog, controls, onDisplay, onFrameKey, onInteractionChange }) {
+export function attachViewer({ canvas, surface, pane, dialog, controls, onDisplay, onFrameKey, onInteractionChange, onTransform = () => {} }) {
   const origin = pane.parentElement;
   const anchor = pane.nextElementSibling;
   const events = new AbortController();
   const { signal } = events;
   const { tools, zoomIn, zoomOut, zoomValue, brightness, contrast, reset, expand } = controls;
-  let view = fitted(), mode = "select", drag = null;
+  let view = fitted(), mode = "select", drag = null, focus = null;
 
   function metrics() {
     const rect = surface.getBoundingClientRect();
     return { width: rect.width, height: rect.height, imageWidth: canvas.width, imageHeight: canvas.height, rect };
   }
 
+  function displayView(size) {
+    if (!focus) return constrainPan(size, view);
+    const centered = { ...fitted(), zoom: 4 };
+    const point = viewportTransform(size, centered)?.toViewport(focus.x_px, focus.y_px);
+    return point ? constrainPan(size, { ...centered,
+      panX: size.width / 2 - point.x, panY: size.height / 2 - point.y }) : centered;
+  }
+
   function sync() {
-    const { panX, panY, zoom } = constrainPan(metrics(), view);
+    const { panX, panY, zoom } = displayView(metrics());
     canvas.style.transform = zoom === 1 ? "" : `translate(${panX}px, ${panY}px) scale(${zoom})`;
     zoomValue.textContent = `${Math.round(zoom * 100)}%`;
-    zoomIn.disabled = zoom >= maximumZoom;
-    zoomOut.disabled = zoom <= 1;
+    zoomIn.disabled = Boolean(focus) || zoom >= maximumZoom;
+    zoomOut.disabled = Boolean(focus) || zoom <= 1;
+    onTransform();
   }
 
   function zoomBy(factor, clientX, clientY) {
+    if (focus) return;
     onInteractionChange();
     const size = metrics();
     const current = constrainPan(size, view);
@@ -106,7 +116,7 @@ export function attachViewer({ canvas, surface, pane, dialog, controls, onDispla
   }, { signal });
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) surface.addEventListener(type, endDrag, { signal });
   surface.addEventListener("keydown", event => {
-    if (event.target !== surface || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey && event.key !== "+") return;
+    if (focus || event.target !== surface || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey && event.key !== "+") return;
     if (["ArrowLeft", "ArrowRight", " "].includes(event.key)) onFrameKey(event.key);
     else if (event.key === "+" || event.key === "=") zoomBy(1.25);
     else if (event.key === "-") zoomBy(0.8);
@@ -121,17 +131,21 @@ export function attachViewer({ canvas, surface, pane, dialog, controls, onDispla
 
   return {
     get mode() { return mode; },
+    focusOn(point) {
+      focus = point;
+      sync();
+    },
     setMode(next) { if (["select", "inspect", "pan", "zoom"].includes(next)) setMode(next); },
     sourcePoint(clientX, clientY) {
       if (!["select", "inspect"].includes(mode)) return null;
       const size = metrics();
       const x = clientX - size.rect.left, y = clientY - size.rect.top;
       if (x < 0 || y < 0 || x >= size.width || y >= size.height) return null;
-      return viewportTransform(size, constrainPan(size, view))?.toSource(x, y) || null;
+      return viewportTransform(size, displayView(size))?.toSource(x, y) || null;
     },
     screenPoint(point) {
       const size = metrics();
-      const transform = viewportTransform(size, constrainPan(size, view));
+      const transform = viewportTransform(size, displayView(size));
       if (!transform) return null;
       const pointInViewport = transform.toViewport(point.x_px, point.y_px);
       return { x: pointInViewport.x + size.rect.left, y: pointInViewport.y + size.rect.top, scale: transform.scale };
@@ -141,6 +155,7 @@ export function attachViewer({ canvas, surface, pane, dialog, controls, onDispla
     reset() {
       if (dialog.open) dialog.close();
       restorePane(false);
+      focus = null;
       setMode("select");
       resetDisplay();
     },

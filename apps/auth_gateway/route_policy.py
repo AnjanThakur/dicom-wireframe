@@ -35,6 +35,8 @@ ROUTES = (
     Route("/cases/{caseId}/report", ("GET",)),
 )
 PRACTICE_WORKSPACE = Route("/practice/archive/{caseId}/{seriesId}/workspace", ("GET", "POST"), ("frame",), "application/json")
+PRACTICE_CASE_MANAGEMENT = Route("/practice/archive/{caseId}/manage", ("POST",), (), "application/json")
+PRACTICE_QUALITY = Route("/practice/archive/{caseId}/{seriesId}/quality", ("GET",))
 
 
 def canonical_path(raw, practice_archive=False):
@@ -48,8 +50,10 @@ def canonical_path(raw, practice_archive=False):
 
 
 def match(path, practice_archive=False):
-    if practice_archive and re.fullmatch(r"/practice/archive/case-[A-Za-z0-9_-]+/practice-dicom-[a-f0-9]{32}/workspace", path):
-        return PRACTICE_WORKSPACE
+    if practice_archive and re.fullmatch(r"/practice/archive/case-[A-Za-z0-9_-]+/manage", path):
+        return PRACTICE_CASE_MANAGEMENT
+    if practice_archive and re.fullmatch(r"/practice/archive/case-[A-Za-z0-9_-]+/practice-dicom-[a-f0-9]{32}/(?:workspace|quality)", path):
+        return PRACTICE_QUALITY if path.endswith("/quality") else PRACTICE_WORKSPACE
     for route in ROUTES:
         pattern=re.sub(r"\{([^}]+)\}",lambda m:r"[0-9]+" if m[1]=="frameIndex" else r"[A-Za-z0-9._~-]+",route.path)
         if re.fullmatch("/api/v1"+pattern,path): return route

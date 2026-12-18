@@ -21,7 +21,7 @@ from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from apps.auth_gateway.assertions import ISSUER, AUDIENCE, TYPE, headers_digest
-from apps.auth_gateway.route_policy import PRACTICE_WORKSPACE, canonical_path, match
+from apps.auth_gateway.route_policy import PRACTICE_CASE_MANAGEMENT, PRACTICE_QUALITY, PRACTICE_WORKSPACE, canonical_path, match
 
 
 class TrustRejected(Exception): pass
@@ -104,12 +104,17 @@ class SyntheticUpstream:
         if self.archive:
             with self.connect() as db:
                 saved_series = self.archive.series_for(db, row['id'])
-                practice_case = db.execute("SELECT * FROM practice_cases WHERE case_id=?", (row['id'],)).fetchone()
+                practice_case = db.execute("""
+                    SELECT p.*, a.case_id IS NOT NULL AS archived FROM practice_cases p
+                    LEFT JOIN practice_case_archives a ON a.case_id=p.case_id WHERE p.case_id=?
+                """, (row['id'],)).fetchone()
             if practice_case:
                 return {'case_id':row['id'], 'label':practice_case['label'], 'derived_status':'empty',
-                        'archived':False, 'created_at':practice_case['created_at'], 'analysis_version':1,
+                        'archived':bool(practice_case['archived']), 'manageable':True, 'created_at':practice_case['created_at'], 'analysis_version':1,
                         'series':saved_series, 'jobs':[], 'active_notices':[]}
         series=self.read_json('series_meta.json'); series.update(case_id=row['id'],series_id=row['series'])
+        if self.archive:
+            series["synthetic_training"] = True
         job={'job_id':row['job'],'case_id':row['id'],'type':'stage_a','status':'Complete','analysis_version':1,
              'created_at':'2026-12-09T10:00:00Z','reasons':[], 'outcome':{'status':'success',
                  'reason_codes':[], 'has_curve':False, 'has_residual':False, 'has_envelope':False}}
@@ -153,7 +158,11 @@ class SyntheticUpstream:
             self.receipts.append({'method':request.method,'target':claims['htu'],'subject':claims['sub'],'roles':claims['roles'],
                                   'headers':dict(request.headers),'body':bytes(body),'size':count,'sha256':digest.hexdigest()})
         with self.connect() as db:
-            if route is PRACTICE_WORKSPACE:
+            if route is PRACTICE_CASE_MANAGEMENT:
+                result = self.manage_practice_case(db, claims['sub'], request, body)
+            elif route is PRACTICE_QUALITY:
+                result = await run_in_threadpool(self.practice_quality, claims['sub'], request)
+            elif route is PRACTICE_WORKSPACE:
                 result = self.practice_workspace(db, claims['sub'], request, body, count)
             elif path=='/api/v1/cases' and request.method=='POST':
                 if self.archive:
@@ -172,7 +181,20 @@ class SyntheticUpstream:
                 result=JSONResponse(self.record(row),status_code=201)
             elif path=='/api/v1/cases':
                 rows=db.execute('SELECT * FROM cases WHERE owner=?',(claims['sub'],)).fetchall()
-                result=JSONResponse({'cases':[self.record(r) for r in rows],'total':len(rows),'limit':50,'offset':0})
+                records = [self.record(row) for row in rows]
+                if self.archive:
+                    if request.query_params.get("include_archived") != "true":
+                        records = [record for record in records if not record["archived"]]
+                    records.sort(key=lambda record: (record["created_at"], record["case_id"]), reverse=True)
+                    try:
+                        limit = min(100, max(1, int(request.query_params.get("limit", 50))))
+                        offset = max(0, int(request.query_params.get("offset", 0)))
+                    except ValueError:
+                        return self.error(422, "PRACTICE.INVALID_CASE", "Choose a valid case list page.")
+                else:
+                    limit, offset = 50, 0
+                result = JSONResponse({'cases': records[offset:offset + limit], 'total': len(records),
+                                       'limit': limit, 'offset': offset})
             elif path=='/api/v1/health': result=JSONResponse({'status':'ok','api_version':'1.0.0-ui-freeze','registry_version':'0.1.0'})
             elif path=='/api/v1/reason-codes': result=Response((self.fixtures.parent.parent/'api/reason_codes.json').read_bytes(),media_type='application/json')
             else:
@@ -183,6 +205,8 @@ class SyntheticUpstream:
                 if not row: return self.error(404,'RESOURCE.NOT_FOUND','Resource not found.')
                 if row['owner']!=claims['sub']: return self.error(403,'AUTHZ.NOT_OWNER','This case belongs to another operator.')
                 record=self.record(row)
+                if record["archived"] and request.method != "GET":
+                    return self.error(409, "PRACTICE.CASE_ARCHIVED", "Restore the case before making changes.")
                 if saving:
                     if count > capture_limit:
                         return self.error(413, "UPLOAD.TOO_LARGE", "Choose a DICOM file up to 32 MiB.")
@@ -254,6 +278,48 @@ class SyntheticUpstream:
         result.headers['Set-Cookie']='session=UNTRUSTED; Path=/'
         return result
 
+    def practice_quality(self, subject, request):
+        if request.method != "GET":
+            return Response(status_code=405)
+        _, _, _, case_id, series_id, _ = request.url.path.split("/")
+        with self.connect() as db:
+            case = db.execute("SELECT owner FROM cases WHERE id=?", (case_id,)).fetchone()
+            if case is None:
+                return self.error(404, "RESOURCE.NOT_FOUND", "This case is unavailable.")
+            if case["owner"] != subject:
+                return self.error(403, "AUTHZ.NOT_OWNER", "This case belongs to another operator.")
+            review = self.archive.review_acquisition(db, case_id, series_id)
+        if review is None:
+            return self.error(404, "RESOURCE.NOT_FOUND", "This angiogram is unavailable.")
+        return JSONResponse({"case_id": case_id, "series_id": series_id, **review})
+
+    def manage_practice_case(self, db, subject, request, body):
+        case_id = request.url.path.split("/")[3]
+        row = db.execute("""
+            SELECT c.owner FROM cases c JOIN practice_cases p ON p.case_id=c.id WHERE c.id=?
+        """, (case_id,)).fetchone()
+        if row is None:
+            return self.error(404, "RESOURCE.NOT_FOUND", "This saved case is unavailable.")
+        if row["owner"] != subject:
+            return self.error(403, "AUTHZ.NOT_OWNER", "This case belongs to another operator.")
+        try:
+            change = json.loads(body)
+            action = change.get("action")
+            label = change.get("label", "")
+        except (AttributeError, ValueError):
+            return self.error(422, "PRACTICE.INVALID_CASE", "Check the case changes.")
+        if action == "rename" and isinstance(label, str) and 1 <= len(label.strip()) <= 100:
+            db.execute("UPDATE practice_cases SET label=? WHERE case_id=?", (label.strip(), case_id))
+        elif action == "archive":
+            db.execute("INSERT OR IGNORE INTO practice_case_archives VALUES (?)", (case_id,))
+        elif action == "restore":
+            db.execute("DELETE FROM practice_case_archives WHERE case_id=?", (case_id,))
+        else:
+            return self.error(422, "PRACTICE.INVALID_CASE", "Choose a valid case action or name.")
+        db.commit()
+        updated = db.execute("SELECT * FROM cases WHERE id=?", (case_id,)).fetchone()
+        return JSONResponse(self.record(updated))
+
     def practice_workspace(self, db, subject, request, body, count):
         _, _, _, case_id, series_id, _ = request.url.path.split("/")
         case = db.execute("SELECT owner FROM cases WHERE id=?", (case_id,)).fetchone()
@@ -261,6 +327,10 @@ class SyntheticUpstream:
             return self.error(404, "RESOURCE.NOT_FOUND", "This case is unavailable.")
         if case["owner"] != subject:
             return self.error(403, "AUTHZ.NOT_OWNER", "This case belongs to another operator.")
+        if request.method != "GET" and db.execute(
+            "SELECT 1 FROM practice_case_archives WHERE case_id=?", (case_id,)
+        ).fetchone():
+            return self.error(409, "PRACTICE.CASE_ARCHIVED", "Restore the case before saving work.")
         image = db.execute("SELECT metadata FROM practice_series WHERE id=? AND case_id=?", (series_id, case_id)).fetchone()
         if image is None:
             return self.error(404, "RESOURCE.NOT_FOUND", "This angiogram is unavailable.")
@@ -280,6 +350,10 @@ class SyntheticUpstream:
         if (type(frame) is not int or not 0 <= frame < frame_count or type(revision) is not int
                 or not 0 <= revision < 2**53 or not self.archive.valid_workspace(state)):
             return self.error(422, "PRACTICE.INVALID_WORKSPACE", "This trace or stent plan could not be saved.")
+        source = db.execute("SELECT dicom FROM practice_series WHERE id=? AND case_id=?", (series_id, case_id)).fetchone()
+        rows, columns, *_ = self.archive.image_dimensions(source["dicom"])
+        if not self.archive.fits_image(state, rows, columns):
+            return self.error(422, "PRACTICE.INVALID_WORKSPACE", "Check trace positions and target widths against the image.")
         result = self.archive.save_workspace(db, series_id, frame, revision, state)
         if result is None:
             return self.error(409, "PRACTICE.WORKSPACE_CHANGED", "This frame was changed in another session. Reopen it before saving.")

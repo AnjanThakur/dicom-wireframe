@@ -555,3 +555,28 @@ Acquisition-unverified physiology/reports and unsupported clinical mutations rem
 | Case-linked research archive | The opt-in synthetic backend saves angiograms under the selected case using the existing authenticated case and series routes. Browser coverage verifies multiple uploads, duplicate prevention, reopening after sign-in and isolation between owners. Backend persistence was checked by opening the same SQLite archive again. |
 | Wide desktop practice chart and bottom stent controls | Live Chromium verified equal chart and control-strip widths, chart dominance over the image column, visible simulation controls and inline comparison at desktop sizes down to 1024×650. |
 | Resume work on saved DICOMs | The owner-scoped practice archive stores frame-specific drafts, accepted traces, stents and simulation history. Browser coverage restores work after a fresh sign-in, checks fixed controls after adding a stent and exercises ordinary blur separately from hidden-tab restoration. |
+| Acquisition checks and physiology examples | The acquisition panel displays observed metadata and explicit unavailable checks. Live browser coverage exercises High certainty, Abstain, the isolated Review landing gate and manual simulation at two fixed desktop sizes. |
+| Branched practice trace | Practice browser coverage verifies sibling and nested branches, assisted tracing on a branch, two chosen width profiles, and independent wall corrections and stent simulations. The authenticated DICOM scenarios exercise fixed layout and reopening an angiogram with its saved simulation history. |
+
+### Practice trace and landing extensions
+
+| ID | Requirement | Verification |
+| --- | --- | --- |
+| PR-TRACE | Propose a path from anchors, preserve manual fallback, and review before measuring. | Practice browser tests cover a two-anchor proposal, rejection of an unsupported proposal, and manual tracing. |
+| PR-WALL | Review and correct a wall locally, then persist the revised width baseline. | Browser tests check the optional inline 4× close-up, separate 40-pixel handles, drag and cancel, original view restoration, and a fixed 1024×650 workspace. The authenticated archive also checks restored wall edits and invalidated simulations. |
+| PR-LAND | Move either landing boundary on the image in the existing layout. | Practice browser acceptance checks image-to-slider synchronization. The authenticated archive scenario checks fixed-size controls with multiple stents. |
+| PR-CAL | Display projected measurements only for declared DICOM calibration. | Authenticated browser fixture supplies a geometry-calibrated DICOM. The clinical API and its outputs are outside these practice changes. |
+| UI-NAV | Traverse visited cases, angiograms, workspace views and existing dialogs using Back and Forward. | Practice browser coverage verifies history through Studies and stent comparison with trace restoration. Signed-in browser coverage checks Dashboard, Cases, the selected preview frame, and Review details. Unit tests cover branching history and session reset. |
+
+### Research workstation review
+
+| Requirement | Verification |
+| --- | --- |
+| Bind comparisons and reports to the exact inputs | The practice browser test selects a prior target, checks both endpoints and inspects the selected export. Archive tests check mismatched saved inputs. |
+| Refuse unsupported geometry | Unit tests cover out-of-range targets, tracked and missing edges, and invalid historical plans. |
+| Preserve owned work | Signed-in browser tests trace, reopen persisted DICOMs, navigate across frame-specific work and verify logout clearing. Temporary samples live in the tab. |
+| Keep control and plot positions accessible across sizes | The signed-in browser test checks six viewports with saved screenshots. The desktop acceptance suite also checks bounds, transformed placement and both tested pixel densities. |
+
+The signed-in layout scenario also tests a 650 px tall workstation, minimum plot heights, left-column image fit and alignment of both comparison rows.
+
+Training cine acceptance checks the exact selected frame, absent initial measurements, frame-specific trace restoration and comparison navigation. Case management acceptance checks creation, renaming, archive filtering and restore.

@@ -8,6 +8,34 @@ const emptyDraft = () => ({ frame: null, points: [] });
 const suppliedId = value => typeof value === "string" && Boolean(value.trim());
 const sameOwner = (a, b) => a.caseId === b.caseId && a.seriesId === b.seriesId && a.version === b.version && !b.archived;
 
+export const practiceMain = "main";
+export const practiceBranchRole = "practice_side_branch";
+export const practiceBranchLimit = 16;
+export const practicePointPath = point => point?.role === practiceBranchRole ? point.branch_group_id : practiceMain;
+const practicePathLimit = 512;
+
+export function practicePaths(record) {
+  const marks = record?.points ?? [];
+  const main = marks.filter(point => !point.role);
+  const paths = [{ id: practiceMain, points: main, path: main, name: "Main vessel", short: "Main vessel" }];
+  const labels = new Map(main.map((point, index) => [pointKey(point), String(index + 1)]));
+  const forks = new Map();
+  for (const { id, anchorKey } of record?.branches ?? []) {
+    const anchor = marks.find(point => pointKey(point) === anchorKey);
+    const anchorLabel = labels.get(anchorKey);
+    if (!anchor || !anchorLabel) continue;
+    const count = (forks.get(anchorKey) ?? 0) + 1;
+    forks.set(anchorKey, count);
+    const prefix = anchorLabel + (count === 1 ? "" : (count + 9).toString(36));
+    const points = marks.filter(point => practicePointPath(point) === id);
+    points.forEach((point, index) => labels.set(pointKey(point), prefix + "." + (index + 1)));
+    const short = "Branch " + paths.length;
+    paths.push({ id, anchor, anchorKey, anchorLabel, points, path: [anchor, ...points],
+      parent: practicePointPath(anchor), short, name: short + " · from " + anchorLabel });
+  }
+  return { paths, labels };
+}
+
 export function acceptedSelection(response, owner, frame, width, height) {
   if (response?.accepted !== true || response.validation?.valid !== true || response.frame_index !== frame
     || !Number.isInteger(response.analysis_version) || response.analysis_version <= owner.version
@@ -28,7 +56,7 @@ export function acceptedSelection(response, owner, frame, width, height) {
 
 export function createAnnotationEditor(historyLimit = 50) {
   let accepted = null, draft = null, selected = null, preview = null;
-  let vesselSequence = 0, branchSequence = 0;
+  let vesselSequence = 0, branchSequence = 0, pathSequence = 0;
   const past = [], future = [], used = new Set();
   const find = () => draft?.points.find(point => pointKey(point) === selected);
 
@@ -36,13 +64,13 @@ export function createAnnotationEditor(historyLimit = 50) {
     draft = selected = preview = null;
     past.length = future.length = 0;
     used.clear();
-    vesselSequence = branchSequence = 0;
+    vesselSequence = branchSequence = pathSequence = 0;
   }
 
   function start(owner, copyAccepted = false) {
     cancel();
     const base = accepted && sameOwner(accepted.owner, owner) && copyAccepted;
-    draft = base ? { frame: accepted.frame, points: accepted.points } : emptyDraft();
+    draft = base ? { frame: accepted.frame, points: accepted.points, branches: accepted.branches } : emptyDraft();
     draft.points.forEach(point => used.add(pointKey(point)));
   }
 
@@ -65,6 +93,27 @@ export function createAnnotationEditor(historyLimit = 50) {
     change({ ...draft, points: draft.points.map(point => point === current ? { ...point, ...properties } : point) });
   }
 
+  function removePracticeTree(ids, removedKey = "") {
+    const removed = new Set(ids);
+    const paths = practicePaths(draft).paths;
+    for (const path of paths.slice(1)) {
+      if (path.anchorKey === removedKey || removed.has(path.parent)) removed.add(path.id);
+    }
+    const points = draft.points.filter(point => pointKey(point) !== removedKey && !removed.has(practicePointPath(point)));
+    const branches = (draft.branches ?? []).filter(branch => !removed.has(branch.id));
+    change({ ...draft, frame: points.length ? draft.frame : null, points, branches });
+  }
+
+  function newPoint(position, branch) {
+    let point;
+    do {
+      point = branch ? { branch_seed_id: "branch-seed-" + ++branchSequence, ...branch, ...position }
+        : { seed_id: "seed-" + ++vesselSequence, ...position };
+    } while (used.has(pointKey(point)));
+    used.add(pointKey(point));
+    return point;
+  }
+
   return {
     start, cancel,
     get draft() { return draft; },
@@ -83,9 +132,9 @@ export function createAnnotationEditor(historyLimit = 50) {
     },
     reset() { accepted = null; cancel(); },
     commit(record) { accepted = record; cancel(); },
-    restoreDraft(frame, points) {
+    restoreDraft(frame, points, branches) {
       cancel();
-      draft = { frame, points };
+      draft = { frame, points, branches };
       points.forEach(point => used.add(pointKey(point)));
     },
     select(key) {
@@ -94,14 +143,40 @@ export function createAnnotationEditor(historyLimit = 50) {
     },
     add(frame, position, branch) {
       if (!draft || (draft.frame !== null && frame !== draft.frame)) return;
-      let point;
-      do {
-        point = branch ? { branch_seed_id: `branch-seed-${++branchSequence}`, ...branch, ...position }
-          : { seed_id: `seed-${++vesselSequence}`, ...position };
-      } while (used.has(pointKey(point)));
-      used.add(pointKey(point));
-      change({ frame, points: [...draft.points, point] });
+      const point = newPoint(position, branch);
+      change({ ...draft, frame, points: [...draft.points, point] });
       selected = pointKey(point);
+    },
+    startPracticeBranch() {
+      const point = find();
+      const branches = draft?.branches ?? [];
+      if (!point || branches.length >= practiceBranchLimit) return null;
+      let id;
+      do { id = "side-" + ++pathSequence; } while (branches.some(branch => branch.id === id));
+      change({ ...draft, branches: [...branches, { id, anchorKey: pointKey(point) }] });
+      return id;
+    },
+    removePracticeBranch(id) {
+      if (draft?.branches?.some(branch => branch.id === id)) removePracticeTree([id]);
+    },
+    replacePracticePoints(frame, pathId, positions) {
+      if (!draft || draft.frame !== frame || positions.length > practicePathLimit) return false;
+      const existing = draft.points.filter(point => practicePointPath(point) === pathId);
+      const branch = pathId === practiceMain ? null : { role: practiceBranchRole, branch_group_id: pathId };
+      let match = 0;
+      const next = positions.map(position => {
+        const anchor = existing[match];
+        if (anchor && anchor.x_px === position.x_px && anchor.y_px === position.y_px) {
+          match += 1;
+          return anchor;
+        }
+        return newPoint(position, branch);
+      });
+      if (match !== existing.length) return false;
+      const other = draft.points.filter(point => practicePointPath(point) !== pathId);
+      change({ ...draft, points: [...other, ...next] });
+      selected = null;
+      return true;
     },
     showMove(position) { preview = position; },
     move(position) { preview = null; if (position) updatePoint(position); },
@@ -110,8 +185,9 @@ export function createAnnotationEditor(historyLimit = 50) {
     },
     remove() {
       if (!find()) return;
+      if (draft.branches?.length) { removePracticeTree([], selected); return; }
       const points = draft.points.filter(point => pointKey(point) !== selected);
-      change({ frame: points.length ? draft.frame : null, points });
+      change({ ...draft, frame: points.length ? draft.frame : null, points });
     },
     clear() { if (draft?.points.length) change(emptyDraft()); },
     undo() { if (past.length) { future.push(draft); apply(past.pop()); } },

@@ -26,7 +26,7 @@ export function createAcquisitionGallery({ element, previous, next, caption, loa
           urls.add(url);
           task.image.src = url;
           task.image.hidden = false;
-          task.note.textContent = `Frame ${task.item.preview_frame} preview`;
+          task.note.textContent = `Frame ${task.item.preview_frame + 1} preview`;
         } catch (error) {
           if (task.generation === generation && owns(task.context)) {
             task.note.textContent = error.message || 'Preview unavailable';
@@ -60,7 +60,7 @@ export function createAcquisitionGallery({ element, previous, next, caption, loa
       button.setAttribute('aria-label', `Open acquisition ${item.label}`);
       button.setAttribute('aria-current', String(item.series_id === selected));
       const image = document.createElement('img');
-      image.alt = `${item.label} frame ${item.preview_frame}`; image.hidden = true;
+      image.alt = `${item.label} frame ${item.preview_frame + 1}`; image.hidden = true;
       image.width = image.height = 64;
       const title = document.createElement('strong'); title.textContent = item.label;
       const metadata = document.createElement('span');

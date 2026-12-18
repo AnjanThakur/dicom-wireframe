@@ -214,3 +214,24 @@ The gateway exposes the built-in practice frame only in the synthetic developmen
 The separate practice upload route requires an authenticated development session and CSRF validation. It accepts one grayscale DICOM up to 32 MiB, with 8-bit or 16-bit pixels, up to 300 frames and dimensions of 32–2048 pixels per side. Pixel decoding depends on the transfer syntaxes available to pydicom. The local gateway returns only a rendered PNG and frame count for the requested frame. It holds the upload in memory during that request. The browser keeps the file in the current tab for subsequent previews. Practice imports do not create a saved patient case or send data to the clinical API. This workflow measures and simulates image widths in pixels.
 
 The local synthetic backend also supports an opt-in practice archive. When a saved case is selected, Browse Files uses the frozen case-series upload route. The backend verifies case ownership and stores original DICOM bytes in its local SQLite file. The separate practice workspace route saves the trace, in-progress edits, stent targets and simulation history per frame. A revision check prevents silent overwrites across sessions. The archive requires already de-identified DICOMs and case labels. The sample and temporary practice path use session-local state. Production patient storage, clinical processing and calibrated measurements require the approved clinical backend.
+
+CI-25 and CI-26 remain open for clinical use. The research acquisition panel displays available DICOM timing, presentation intent and recorded positioner angles. A second distinct recorded angle pair indicates metadata coverage. Wash-in and raw acquisition provenance require backend assessment. An explicitly synthetic physiology example exercises the high-certainty and abstain branches on the built-in sample. The example gates only its Review landing action. The frozen clinical API and its outcome semantics are unchanged.
+
+A practice branch starts at an existing point on the main vessel or another branch. Every measured path has its own width profile, wall corrections, landing spans and simulation history. The operator can display the active path and a second selected path without merging their distance axes. The local archive can read older workspaces containing a single branch or chart split indices. Clinical extraction and simulation requests use the existing supplied vessel and coordinates.
+
+### Assisted tracing and virtual treatment follow-up
+
+The practice workspace can propose a trace from ordered marks, accept local wall corrections, and compare simulated width changes. The frozen clinical API has no validated patient-specific post-treatment physiology output for uploaded practice DICOMs. Reconstructing a vessel from two aligned projections and validating any resulting treatment-physiology estimates require backend and reference-data work. Distinct DICOM angle pairs and a declared in-plane calibration do not establish either capability.
+
+### In-app navigation
+Navigation history lives in the current tab for the signed-in session and clears on sign-out. Reopening a saved acquisition uses the existing case and series reads and their authorization checks. Visiting a history entry submits no analysis or stent simulation. Existing practice archive rules determine which edits persist across sessions.
+
+### Research geometry and image quality
+
+The local archive accepts bounded research inputs. The practice workstation performs image-plane measurement and pixel widening. DICOM metadata and the teaching scenarios provide no validated clinical certainty or treatment sizing. Acquisition gating, physiological estimation and multi-view validation remain separate dependencies.
+
+The practice chart layout revision changes presentation only and adds no contract dependency.
+
+### Local case worklist
+
+Rename, archive and restore use the opt-in synthetic archive endpoint and the existing owner-scoped storage. Training cine edits are retained by frame in the tab. Persistent DICOM saves continue to use the archive.

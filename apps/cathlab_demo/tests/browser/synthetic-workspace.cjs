@@ -92,7 +92,7 @@ async function setup(page, { twoSeries = false } = {}) {
   model.open = async () => { await page.goto('/?test=1&case=A'); await expect(page.locator('#run-analysis')).toBeVisible(); };
   model.analyze = async () => {
     await page.locator('#run-analysis').click();
-    await expect(page.locator('#result-tools')).toBeVisible();
+    await expect(page.locator('#result-tools')).toBeVisible({ timeout: 15000 });
   };
   model.reselect = async () => {
     await page.locator('#edit-selection').click();

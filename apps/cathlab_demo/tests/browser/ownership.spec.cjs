@@ -135,7 +135,7 @@ test('late frame decode cannot overwrite a newer frame', async ({ page }) => {
   await page.locator('#frame').evaluate(el => { el.value = 0; el.dispatchEvent(new Event('input')); });
   await h.started.promise;
   await page.locator('#frame').evaluate(el => { el.value = 5; el.dispatchEvent(new Event('input')); });
-  await expect(page.locator('#frame-readout')).toHaveText('5 / 86');
+  await expect(page.locator('#frame-readout')).toHaveText('6 of 87');
   h.release.resolve(); await page.waitForTimeout(150);
   expect(await page.locator('#viewer').evaluate(el => Array.from(el.getContext('2d').getImageData(0, 0, 1, 1).data)))
     .not.toEqual([255, 0, 0, 255]);

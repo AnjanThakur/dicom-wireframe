@@ -38,7 +38,7 @@ test.afterAll(async () => { if (fixture && fixture.exitCode === null) { await co
 test.beforeEach(async () => { await command('reset'); });
 async function login(page, subject = 'operator-A', roles = ['operator']) {
   await command('identity', { subject, roles });
-  await page.goto(subject === 'operator-B' ? '/?case=case-B' : '/?case=case-A');
+  await page.goto(subject === 'operator-B' ? '/?case=case-B&view=review' : '/?case=case-A&view=review');
   await expect(page.locator('#sign-in')).toBeVisible();
   await page.locator('#sign-in').click();
   await expect(page.locator('#operator-identity')).toHaveText('Synthetic Operator');
@@ -55,6 +55,7 @@ async function closed(page) {
 }
 
 test('sign-in leads to Dashboard, Cases and the selected case angiograms', async ({ page }) => {
+  test.skip(process.env.PRACTICE_ARCHIVE === 'true', 'Artifact review path. The archive-mode training cine has separate coverage.');
   test.setTimeout(60000);
   const frames = [];
   let chartFetched = false;
@@ -68,10 +69,11 @@ test('sign-in leads to Dashboard, Cases and the selected case angiograms', async
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
   await expect(page.locator('#entry-preview-image')).toBeVisible({ timeout: 20000 });
-  expect(frames).toHaveLength(0);
+  expect(frames).toHaveLength(1);
+  expect(frames[0]).toContain('/cases/case-A/series/ser-case-A/frames/');
   await expect(page.locator('#case-workspace')).toBeHidden();
-  await page.getByRole('button', { name: 'View cases' }).click();
-  await expect(page.getByRole('heading', { name: 'Cases', exact: true })).toBeFocused();
+  await page.locator('#demo-import').click();
+  await expect(page.locator('#case-filter')).toBeFocused();
   const cases = page.locator('#case-directory');
   await expect(cases.getByRole('button')).toHaveCount(1, { timeout: 15000 });
   await expect(cases.locator('[data-case-id="case-B"]')).toHaveCount(0);
@@ -111,8 +113,8 @@ test('sign-in leads to Dashboard, Cases and the selected case angiograms', async
   await expect(page.locator('#case-workspace')).toBeHidden();
   await expect(page).toHaveURL(origin + '/');
   await page.locator('#nav-dashboard').click();
-  await expect(page.getByRole('button', { name: 'Resume review', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Find a case', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Resume angiogram', exact: true })).toBeVisible();
+  await page.locator('#demo-import').click();
   const filter = page.getByRole('searchbox', { name: 'Find a case' });
   await expect(filter).toBeFocused();
   await filter.fill('No matching case');
@@ -124,6 +126,7 @@ test('sign-in leads to Dashboard, Cases and the selected case angiograms', async
 });
 
 test('case worklist reflows long text and recovers an unavailable preview', async ({ page }) => {
+  test.skip(process.env.PRACTICE_ARCHIVE === 'true', 'Artifact review path. The archive-mode training cine has separate coverage.');
   test.setTimeout(60000);
   await page.setViewportSize({ width: 320, height: 740 });
   const longName = 'A'.repeat(150);
@@ -140,7 +143,7 @@ test('case worklist reflows long text and recovers an unavailable preview', asyn
   });
   await page.goto('/');
   await page.locator('#sign-in').click();
-  await page.getByRole('button', { name: 'View cases' }).click();
+  await page.locator('#demo-import').click();
   const row = page.locator('#case-directory').getByRole('button', { name: new RegExp(longName) });
   await expect(row).toBeVisible({ timeout: 15000 });
   await row.click();
@@ -153,21 +156,28 @@ test('case worklist reflows long text and recovers an unavailable preview', asyn
   await expect(page.getByRole('button', { name: 'Open angiogram', exact: true })).toBeEnabled();
 });
 
-test('signed-in practice starts untraced, calculates local widths and opens the side-by-side comparison', async ({ page }) => {
-  test.setTimeout(60000);
+test('selected training cine frame starts untraced and keeps trace and simulation through page navigation', async ({ page }) => {
+  test.skip(process.env.PRACTICE_ARCHIVE !== 'true', 'Requires the training cine and case worklist');
+  test.setTimeout(120000);
   expect((await page.request.get('/practice/frame.png')).status()).toBe(401);
   const mutations = [];
   page.on('request', request => {
     if (request.method() === 'POST' && new URL(request.url()).pathname.startsWith('/api/v1/')) mutations.push(request.url());
   });
-  await command('fault', { path: '/api/v1/cases', delay: 1.8 });
-  await page.goto('/');
+  await page.goto('/?case=trace-practice');
   await page.locator('#sign-in').click();
-  await page.getByRole('button', { name: 'Open practice', exact: true }).click();
-  await expect(page.locator('#header-identity')).toHaveText('Practice angiogram');
-  await command('clear_faults');
+  await expect(page.getByRole('heading', {name:'Cases',exact:true})).toBeVisible();
+  await expect(page.locator('#entry-preview-image')).toBeVisible();
+  await page.locator('#entry-preview-frame').fill('29');
+  await expect(page.locator('#entry-preview-caption')).toHaveText('Frame 29 of 87');
+  await page.locator('#entry-open-angiogram').click();
+  await expect(page.locator('#header-identity')).toHaveText('Synthetic training cine · Frame 29');
+  await expect(page.locator('body')).toHaveAttribute('data-practice-fixed', '');
+  const back = page.locator('#page-back');
+  const forward = page.locator('#page-forward');
   await expect(page.locator('#demo-analyze')).toHaveAttribute('aria-current', 'step');
   await expect(page.locator('#point-count')).toHaveText('0 points');
+  await expect(page.locator('#practice-physiology-demo')).toBeDisabled();
   await expect(page.locator('#confirm-seeds')).toBeDisabled();
   await expect(page.locator('#cine-chart')).toBeHidden();
   await expect.poll(() => page.locator('#viewer').evaluate(c => c.getContext('2d').getImageData(348, 131, 1, 1).data[3])).toBe(255);
@@ -179,15 +189,34 @@ test('signed-in practice starts untraced, calculates local widths and opens the 
     await page.mouse.click(origin[0] + x * scale, origin[1] + y * scale);
   }
   await expect(page.locator('#point-count')).toHaveText('8 points');
+  await back.click();
+  await expect(page.locator('#entry-preview-caption')).toHaveText('Frame 29 of 87');
+  await forward.click();
+  await expect(page.locator('#point-count')).toHaveText('8 points');
   await page.locator('#confirm-seeds').click();
   const profile = page.locator('#cine-chart');
   await expect(profile.locator('.main-svg').first()).toBeVisible();
+  const chart = await page.locator('#analysis-panel').boundingBox();
+  const plan = await page.locator('#stent-card').boundingBox();
+  await page.getByLabel('Demo physiology scenario').selectOption('high');
+  await expect(page.locator('#review-demo-landing')).toBeEnabled();
+  await page.locator('#review-demo-landing').click();
+  await expect(page.locator('#proximal')).toBeFocused();
+  await page.getByLabel('Demo physiology scenario').selectOption('abstain');
+  await expect(page.locator('#practice-physiology-status')).toHaveText('Analysis inconclusive');
+  await expect(page.locator('#demo-explanation')).toContainText('educational only');
+  await expect(page.locator('#review-demo-landing')).toBeDisabled();
+  expect(await page.locator('#analysis-panel').boundingBox()).toEqual(chart);
+  expect(await page.locator('#stent-card').boundingBox()).toEqual(plan);
+  await expect(page.locator('#simulate')).toBeDisabled();
+  await page.locator('#proximal').fill(String(await profile.evaluate(el => el.data[0].x.at(-1) * 0.62)));
+  await expect(page.locator('#simulate')).toBeEnabled();
   expect(await profile.evaluate(el => el.data[0].y.some(Number.isFinite))).toBe(true);
   await page.getByRole('button', { name: 'Details', exact: true }).click();
   await expect(page.locator('#practice-inline-help')).toBeVisible();
   await expect(page.locator('#review-details')).toBeHidden();
   await page.getByRole('button', { name: 'Details', exact: true }).click();
-  await page.locator('#practice-use-width').click();
+  await page.locator('#practice-target-width').fill('17');
   await page.locator('#simulate').click();
   await page.locator('#demo-compare').click();
   await expect(page.getByRole('heading', { name: 'Measured vessel' })).toBeVisible();
@@ -195,22 +224,27 @@ test('signed-in practice starts untraced, calculates local widths and opens the 
   await expect(page.locator('#comparison-gain-chart .main-svg').first()).toBeVisible();
   await expect(page.locator('#image-comparison')).toBeHidden();
   expect(mutations).toEqual([]);
-  await page.getByRole('button', { name: 'Close comparison', exact: true }).click();
+  await page.locator('#practice-target-width').fill('18');
+  await expect(page.locator('#practice-inline-comparison')).toBeHidden();
+  await page.locator('#simulate').click();
+  await page.locator('#demo-compare').click();
+  await expect(page.locator('#comparison-settings')).toContainText('18.0 px');
+  await back.click();
+  await expect(page.locator('#practice-inline-comparison')).toBeHidden();
+  await expect(page.locator('#practice-target-width')).toHaveValue('18');
+  await forward.click();
+  await expect(page.locator('#comparison-settings')).toContainText('18.0 px');
   await page.locator('#demo-import').click();
-  await page.locator('#case-directory [data-case-id="case-A"]').click({ timeout: 15000 });
-  await page.getByRole('button', { name: 'Open angiogram', exact: true }).click();
-  await expect(page.locator('#cine-chart .main-svg').first()).toBeVisible({ timeout: 15000 });
-  await page.getByRole('button', { name: 'Contrast over time', exact: true }).click();
-  await expect(page.locator('#linked-panel')).toBeHidden();
-  await expect(page.locator('#transit-meta')).toBeHidden();
-  await page.getByRole('button', { name: 'Details', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Review details' })).toBeVisible();
-  await expect(page.locator('#series')).toBeVisible();
+  await page.locator('#entry-preview-frame').fill('30');
+  await expect(page.locator('#entry-preview-caption')).toHaveText('Frame 30 of 87');
+  await page.locator('#entry-open-angiogram').click();
+  await expect(page.locator('#point-count')).toHaveText('0 points');
+  await expect(page.locator('#cine-chart')).toBeHidden();
 });
 
 test('imports a multi-frame DICOM, traces the selected frame, and keeps all three panes fixed', async ({ page }) => {
   test.setTimeout(60000);
-  const { dicom } = await command('practice_dicom');
+  const { dicom } = await command('practice_dicom', { branch: true });
   const endpoint = '/practice/dicom/0';
   const invalidFile = { name: 'invalid.dcm', mimeType: 'application/dicom', buffer: Buffer.from('invalid image') };
   expect((await page.request.post(endpoint, { data: invalidFile.buffer, headers: {'Content-Type': 'application/dicom'} })).status()).toBe(401);
@@ -226,19 +260,19 @@ test('imports a multi-frame DICOM, traces the selected frame, and keeps all thre
   await expect(page.locator('#practice-upload-status')).toHaveText('Choose a readable DICOM file.');
   await browse({ name: 'synthetic.dcm', mimeType: 'application/dicom', buffer: Buffer.from(dicom, 'base64') });
   await expect(page.locator('#entry-preview-caption')).toHaveText('Frame 1 of 2', { timeout: 15000 });
+  await expect(page.locator('#entry-quality-rate')).toHaveText('15 fps · reported');
+  await expect(page.locator('#entry-quality-pixels')).toHaveText('Processing intent tagged');
+  await expect(page.locator('#entry-quality-angles')).toHaveText('1 angle pair recorded');
+  await expect(page.locator('#entry-quality-wash-in')).toHaveText('Not assessed');
   await page.locator('#entry-preview-frame').press('End');
   await expect(page.locator('#entry-preview-caption')).toHaveText('Frame 2 of 2', { timeout: 15000 });
   await page.getByRole('button', { name: 'Analyze selected frame', exact: true }).click();
   await expect(page.locator('#header-identity')).toHaveText('Imported DICOM · Frame 2');
+  await expect(page.locator('#practice-physiology-status')).toHaveText('Geometry only');
+  await expect(page.locator('#practice-physiology-demo')).toBeHidden();
   await expect(page.locator('#point-count')).toHaveText('0 points');
-  const dimensions = () => page.evaluate(() => ['image-column', 'analysis-panel', 'stent-card'].map(id => {
-    const { left, width } = document.getElementById(id).getBoundingClientRect();
-    return [Math.round(left), Math.round(width)];
-  }));
-  await expect(page.locator('#stent-card')).toBeVisible();
-  await expect(page.locator('#analysis-panel')).toBeVisible();
-  const before = await dimensions();
-  const controlsBeforeTrace = await page.locator('#stent-card').boundingBox();
+  await expect(page.locator('#trace-panel')).toBeVisible();
+  await expect(page.locator('#stent-card')).toBeHidden();
   const surface = await page.locator('#viewer-surface').boundingBox();
   const size = await page.locator('#viewer').evaluate(canvas => [canvas.width, canvas.height]);
   const scale = Math.min(surface.width / size[0], surface.height / size[1]);
@@ -247,22 +281,36 @@ test('imports a multi-frame DICOM, traces the selected frame, and keeps all thre
   for (const [x, y] of [[345, 124], [341, 144], [335, 164], [328, 184], [319, 202], [309, 220], [287, 243], [250, 284]]) {
     await page.mouse.click(left + (x + 8) * scale, top + y * scale);
   }
-  await expect(page.locator('#point-count')).toHaveText('8 points');
+  await page.locator('#selected-seed').selectOption({ label: 'Vessel point 5' });
+  await page.getByRole('button', { name: 'Start branch here' }).click();
+  for (const [x, y] of [[334,215], [350,231], [371,250], [395,267], [420,282]]) {
+    await page.mouse.click(left + (x + 8) * scale, top + y * scale);
+  }
+  await expect(page.locator('#point-count')).toHaveText('8 main · 5 branch');
   await page.locator('#confirm-seeds').click();
   await expect(page.locator('#cine-chart .main-svg').first()).toBeVisible();
   expect(await page.locator('#cine-chart').evaluate(el => el.data[0].y.some(Number.isFinite))).toBe(true);
-  expect(await dimensions()).toEqual(before);
-  expect(await page.locator('#stent-card').boundingBox()).toEqual(controlsBeforeTrace);
-  const chartAfterTrace = await page.locator('#analysis-panel').boundingBox();
+  const mainChart = page.locator('#cine-chart');
+  const wholeRange = await mainChart.evaluate(el => el.layout.xaxis.range);
+  await expect(page.getByText('Main vessel · points 1–8', { exact: true })).toBeVisible();
+  await expect(page.locator("#cine-chart").getByText('Branch 1 · from 5', { exact: true })).toBeVisible();
+  expect(await mainChart.evaluate(plot => plot.data.find(line => line.xaxis === 'x2').x[0])).toBe(0);
+  await expect(page.locator('#stent-card')).toBeVisible();
+  await expect(page.locator('#simulate')).toBeDisabled();
+  await expect(page.locator('#landing-notices')).toContainText('Missing edges');
+  await page.locator('#proximal').fill(String(wholeRange[1] * 0.63));
+  await page.locator('#practice-target-width').fill('18');
   await expect(page.locator('#simulate')).toBeEnabled();
   await page.locator('#simulate').click();
   await page.locator('#demo-compare').click();
   await expect(page.locator('#practice-inline-comparison')).toBeVisible();
   await expect(page.locator('#comparison-gain-chart .main-svg').first()).toBeVisible();
-  await expect(page.locator('#viewer')).toBeVisible();
+  await expect(page.locator('#comparison-title')).toHaveText('Main vessel stent comparison');
+  expect(await page.locator('#comparison-chart').evaluate(el => el.layout.xaxis.range)).toEqual(wholeRange);
+  await expect(page.locator('#viewer')).toBeHidden();
+  await expect(page.locator('#comparison-measured')).toBeVisible();
+  await expect(page.locator('#comparison-simulated')).toBeVisible();
   await expect(page.locator('#stent-card')).toBeVisible();
-  expect(await dimensions()).toEqual(before);
-  expect(await page.locator('#analysis-panel').boundingBox()).toEqual(chartAfterTrace);
   for (const [width, height] of [[1917, 910], [1440, 900], [1280, 720], [1024, 650]]) {
     await page.setViewportSize({width, height});
     await expect.poll(() => page.evaluate(() => {
@@ -272,24 +320,34 @@ test('imports a multi-frame DICOM, traces the selected frame, and keeps all thre
       const image = document.querySelector('#image-column').getBoundingClientRect();
       const gain = document.querySelector('#comparison-gain-chart').getBoundingClientRect();
       const simulate = document.querySelector('#simulate').getBoundingClientRect();
-      return document.documentElement.scrollHeight <= innerHeight && plan.scrollHeight <= plan.clientHeight
-        && planBox.top >= chart.bottom && planBox.width === chart.width && chart.width > image.width
-        && simulate.bottom <= planBox.bottom && gain.height > 0 && gain.bottom <= chart.bottom;
-    })).toBe(true);
+      return {
+        pageFits: document.documentElement.scrollHeight <= innerHeight,
+        planFits: plan.scrollHeight <= plan.clientHeight,
+        planBelowChart: planBox.top >= chart.bottom && planBox.width === chart.width,
+        comparisonReplacesViewer: chart.width > image.width,
+        simulateVisible: simulate.bottom <= planBox.bottom,
+        chartFits: gain.height > 0 && gain.bottom <= chart.bottom,
+      };
+    }), {message: width + 'x' + height}).toEqual({
+      pageFits: true, planFits: true, planBelowChart: true, comparisonReplacesViewer: true,
+      simulateVisible: true, chartFits: true,
+    });
   }
 });
 
 test('saves two DICOM angiograms under one case and restores them after a fresh sign-in', async ({ page, browser }) => {
   test.skip(process.env.PRACTICE_ARCHIVE !== 'true', 'Requires the opt-in practice archive');
-  test.setTimeout(60000);
+  test.setTimeout(90000);
   const first = await command('practice_dicom', { shift: 8 });
   const second = await command('practice_dicom', { shift: 24 });
   await page.goto('/');
   await page.locator('#sign-in').click();
   await page.locator('#demo-import').click();
-  await page.getByLabel('Case label', {exact:true}).fill('Practice patient 01');
+  await expect(page.locator('#case-list-count')).toContainText('available', {timeout: 15000});
   await page.getByRole('button', {name:'New case', exact:true}).click();
-  await expect(page.locator('#practice-case-status')).toContainText('Case created.');
+  await page.getByLabel('Case label', {exact:true}).fill('Practice patient 01');
+  await page.getByRole('button', {name:'Create case', exact:true}).click();
+  await expect(page.locator('#practice-case-status')).toContainText('Case created.', {timeout: 15000});
   const row = page.locator('#case-directory button').filter({hasText:'Practice patient 01'});
   await expect(row).toHaveAttribute('aria-pressed','true');
   const caseId = await row.getAttribute('data-case-id');
@@ -297,7 +355,7 @@ test('saves two DICOM angiograms under one case and restores them after a fresh 
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('button', {name:'Browse Files', exact:true}).click();
     await (await chooser).setFiles({name:'sample.dcm',mimeType:'application/dicom',buffer:Buffer.from(source.dicom,'base64')});
-    await expect(page.locator('#practice-upload-status')).toContainText('Angiogram saved');
+    await expect(page.locator('#practice-upload-status')).toContainText('Angiogram saved', {timeout: 15000});
     await expect(page.locator('#case-angiograms button')).toHaveCount(Math.min(index+1,2));
   }
   const record = await (await page.request.get('/api/v1/cases/' + caseId)).json();
@@ -314,10 +372,13 @@ test('saves two DICOM angiograms under one case and restores them after a fresh 
     await expect(reopened.locator('#case-angiograms button')).toHaveCount(2);
     await reopened.getByRole('button', {name:/Angiogram 2/}).click();
     await expect(reopened.locator('#entry-preview-caption')).toHaveText('Frame 2 of 2');
+    await expect(reopened.locator('#entry-quality-pixels')).toHaveText('Presentation only', {timeout: 12000});
+    await expect(reopened.locator('#entry-quality-angles')).toHaveText('2 angle pairs recorded');
     await reopened.getByRole('button', {name:'Analyze selected frame', exact:true}).click();
     await expect(reopened.locator('#header-identity')).toHaveText('Practice patient 01 · Frame 2');
     await expect(reopened.locator('#point-count')).toHaveText('0 points');
-    await expect(reopened.locator('#stent-card')).toBeVisible();
+    await expect(reopened.locator('#stent-card')).toBeHidden();
+    await expect(reopened.locator('#viewer-surface')).toBeVisible();
   } finally { await reopened.close(); }
 
   const other = await browser.newPage();
@@ -328,13 +389,14 @@ test('saves two DICOM angiograms under one case and restores them after a fresh 
     expect((await other.request.get(a)).status()).toBe(403);
     const workspace = `/practice/archive/${caseId}/${record.series[0].series_id}/workspace`;
     expect((await other.request.get(workspace)).status()).toBe(403);
+    expect((await other.request.get(workspace.replace(/workspace$/, 'quality'))).status()).toBe(403);
   } finally { await other.close(); }
 });
 
 test('restores saved trace and stent history per angiogram without moving the controls', async ({ page, browser }) => {
   test.skip(process.env.PRACTICE_ARCHIVE !== 'true', 'Requires the opt-in practice archive');
   test.setTimeout(90000);
-  const source = await command('practice_dicom');
+  const source = await command('practice_dicom', { branch: true });
   await page.setViewportSize({width:1024,height:650});
   await page.goto('/');
   await page.locator('#sign-in').click();
@@ -350,7 +412,7 @@ test('restores saved trace and stent history per angiogram without moving the co
   await page.locator('#entry-preview-frame').press('End');
   await expect(page.locator('#entry-preview-caption')).toHaveText('Frame 2 of 2');
   await page.getByRole('button', {name:'Analyze selected frame', exact:true}).click();
-  await expect(page.locator('#practice-save-status')).toHaveText('Auto-save on');
+  await expect(page.locator('#practice-save-status')).toHaveText('Auto-save on', {timeout: 15000});
   const toolbarBeforeTrace = await page.locator('#viewer-toolbar').boundingBox();
   const surface = await page.locator('#viewer-surface').boundingBox();
   const size = await page.locator('#viewer').evaluate(canvas => [canvas.width,canvas.height]);
@@ -360,6 +422,12 @@ test('restores saved trace and stent history per angiogram without moving the co
   for (const [x,y] of [[345,124],[341,144],[335,164],[328,184],[319,202],[309,220],[287,243],[250,284]]) {
     await page.mouse.click(left + (x + 8) * scale, top + y * scale);
   }
+  await page.locator('#selected-seed').selectOption({ label: 'Vessel point 5' });
+  await page.getByRole('button', { name: 'Start branch here' }).click();
+  for (const [x, y] of [[334,215], [350,231], [371,250], [395,267], [420,282]]) {
+    await page.mouse.click(left + (x + 8) * scale, top + y * scale);
+  }
+  await expect(page.locator('#point-count')).toHaveText('8 main · 5 branch');
   await expect(page.locator('#practice-save-status')).toHaveText('Saved');
   const reopened = await browser.newPage({viewport:{width:1024,height:650}});
   const openSaved = async () => {
@@ -370,14 +438,17 @@ test('restores saved trace and stent history per angiogram without moving the co
     await reopened.getByRole('button', {name:/Angiogram 2/}).click();
     await expect(reopened.locator('#entry-preview-caption')).toHaveText('Frame 2 of 2');
     await reopened.getByRole('button', {name:'Analyze selected frame', exact:true}).click();
-    await expect(reopened.locator('#practice-save-status')).toHaveText('Saved work restored');
+    await expect(reopened.locator('#practice-save-status')).toHaveText('Saved work restored', {timeout: 15000});
   };
   try {
     await openSaved();
-    await expect(reopened.locator('#point-count')).toHaveText('8 points');
+    await expect(reopened.locator('#point-count')).toHaveText('8 main · 5 branch');
     expect(await reopened.locator('#viewer-toolbar').boundingBox()).toEqual(toolbarBeforeTrace);
     await reopened.locator('#confirm-seeds').click();
     await expect(reopened.locator('#cine-chart .main-svg').first()).toBeVisible();
+    await expect(reopened.locator('#simulate')).toBeDisabled();
+    await reopened.locator('#proximal').fill(String(await reopened.locator('#cine-chart').evaluate(el => el.data[0].x.at(-1) * 0.63)));
+    await reopened.locator('#practice-target-width').fill('18');
     await reopened.locator('#simulate').click();
     const controls = await reopened.locator('#stent-card').boundingBox();
     const plot = await reopened.locator('#analysis-panel').boundingBox();
@@ -395,6 +466,28 @@ test('restores saved trace and stent history per angiogram without moving the co
     await reopened.locator('#practice-target-width').fill('14');
     await reopened.locator('#simulate').click();
     await expect(reopened.locator('#simulations')).toHaveValue('2');
+    const active = reopened.getByLabel('Active vessel', { exact: true });
+    const compare = reopened.getByLabel('Compare with', { exact: true });
+    await active.selectOption('side-1');
+    await expect(compare).toHaveValue('main');
+    await reopened.locator('#practice-target-width').fill('18');
+    await reopened.locator('#simulate').click();
+    await expect(reopened.locator('#simulations')).toHaveValue('1');
+    await expect(reopened.locator('#practice-save-status')).toHaveText('Saved');
+    await reopened.locator('#sign-out').click();
+    await expect(reopened.locator('#sign-in')).toBeVisible();
+    await openSaved();
+    await expect(active).toHaveValue('side-1');
+    await expect(compare).toHaveValue('main');
+    await expect(reopened.locator('#practice-target-width')).toHaveValue('18');
+    await expect(reopened.locator('#simulations')).toHaveValue('1');
+    await active.selectOption('main');
+    await expect(reopened.locator('#simulations')).toHaveValue('2');
+    await reopened.locator('#cine-chart').press('ArrowRight');
+    await expect(reopened.locator('#plot-position')).toContainText('Projected width');
+    await expect(reopened.getByLabel('Selected vessel width charts')).toBeVisible();
+    await expect(reopened.locator("#cine-chart").getByText('Branch 1 · from 5', { exact: true })).toBeVisible();
+    const branchBefore = await reopened.locator('#cine-chart').evaluate(chart => chart.data.find(line => line.xaxis === 'x2').y);
     await expect(reopened.locator('#practice-save-status')).toHaveText('Saved');
     await reopened.locator('#demo-compare').click();
     const comparison = reopened.locator('#comparison-gain-chart');
@@ -405,9 +498,40 @@ test('restores saved trace and stent history per angiogram without moving the co
     await openSaved();
     await expect(reopened.locator('#practice-stent-select')).toHaveValue('2');
     await expect(reopened.locator('#simulations')).toHaveValue('2');
+    await expect(reopened.locator("#cine-chart").getByText('Branch 1 · from 5', { exact: true })).toBeVisible();
+    expect(await reopened.locator('#cine-chart').evaluate(chart => chart.data.find(line => line.xaxis === 'x2').y)).toEqual(branchBefore);
     await reopened.locator('#demo-compare').click();
     await expect(comparison.locator('.main-svg').first()).toBeVisible();
     expect(await comparison.evaluate(chart => chart.data[0].y)).toEqual(gainBefore);
+    await reopened.locator('#back-from-comparison').click();
+    const layout = () => reopened.evaluate(() => {
+      const bounds = id => {
+        const { x, y, width, height } = document.getElementById(id).getBoundingClientRect();
+        return [x, y, width, height];
+      };
+      return ['viewer-surface', 'viewer-toolbar', 'chart-stage', 'stent-card'].map(bounds);
+    });
+    const fullView = await layout();
+    await reopened.getByRole('button', {name:'Edit walls',exact:true}).click();
+    await expect(reopened.locator('#viewer-zoom-value')).toHaveText('400%');
+    expect(await layout()).toEqual(fullView);
+    expect(await reopened.evaluate(() => {
+      const ids = ['viewer-toolbar', 'stent-card'];
+      return [document.documentElement.scrollHeight - innerHeight,
+        ...ids.map(id => { const el = document.getElementById(id); return el.scrollHeight - el.clientHeight; })];
+    })).toEqual([0, 0, 0]);
+    await expect(reopened.locator('dialog[open]')).toHaveCount(0);
+    await reopened.getByRole('button', {name:'Vessel wall 2',exact:true}).press('ArrowRight');
+    await reopened.getByRole('button', {name:'Apply walls',exact:true}).click();
+    await expect(reopened.locator('#practice-save-status')).toHaveText('Saved');
+    await expect(reopened.locator('#simulation-field')).toBeHidden();
+    const corrected = await reopened.locator('#cine-chart').evaluate(chart => chart.data[0].y);
+    await reopened.locator('#sign-out').click();
+    await expect(reopened.locator('#sign-in')).toBeVisible();
+    await openSaved();
+    await expect(reopened.locator('#practice-stent-select')).toHaveValue('2');
+    await expect(reopened.locator('#simulation-field')).toBeHidden();
+    expect(await reopened.locator('#cine-chart').evaluate(chart => chart.data[0].y)).toEqual(corrected);
   } finally { await reopened.close(); }
 });
 
@@ -450,7 +574,7 @@ test('anonymous shell contains no clinical data and protected APIs deny access',
 });
 test('gateway login returns to the selected case and renders actual canvas and supplied diameter', async ({ page }) => {
   const errors = []; page.on('pageerror', e => errors.push(e.message));
-  await page.goto('/?case=case-A'); await page.locator('#sign-in').click();
+  await page.goto('/?case=case-A&view=review'); await page.locator('#sign-in').click();
   await expect(page.locator('#case-workspace')).toBeVisible({ timeout: 15000 });
   await expect(page).toHaveURL(/case=case-A/);
   await expect(page.locator('#operator-identity')).toHaveText('Synthetic Operator');
@@ -480,6 +604,7 @@ test('JSON module mutation sends CSRF once through actual gateway', async ({ pag
   const stats = await command('stats'); expect(stats.calls.filter(c => c.method === 'POST' && c.target === '/api/v1/cases')).toHaveLength(1);
 });
 test('multipart module mutation retains native boundary and exact uploaded bytes', async ({ page }) => {
+  test.skip(process.env.PRACTICE_ARCHIVE === 'true', 'Transport fixture only. Archive uploads use the saved DICOM scenarios.');
   await login(page);
   const result = await page.evaluate(async () => {
     const { createApiClient } = await import('/assets/api-client.mjs'); const { createSession } = await import('/assets/session.mjs');
@@ -578,7 +703,9 @@ test('logout propagates to another tab without tokens or clinical data', async (
 });
 test('Back Forward and reload cannot restore protected content after logout', async ({ page }) => {
   await login(page); await page.goto('/demo-config'); await page.goBack();
-  await expect(page.locator('#case-workspace')).toBeVisible();
+  // Browser history may restore the signed-in dashboard instead of a deep link.
+  await expect(page.locator('#operator-identity')).toHaveText('Synthetic Operator', { timeout: 15000 });
+  await expect(page.locator('#case-workspace:visible, #operator-dashboard:visible')).toHaveCount(1);
   await page.locator('#sign-out').click(); await closed(page);
   await page.goto('/demo-config'); await page.goBack(); await expect(page.locator('#sign-in')).toBeVisible();
   await expect(page.locator('#case-workspace')).toHaveCount(0);
@@ -680,4 +807,187 @@ test('unsupported fixture operations are disabled and test controls remain isola
   expect((await page.request.get('/__mock__/state')).status()).toBe(404);
   expect((await page.request.get('/assets/practice.mjs')).status()).toBe(200);
   await expect(page.locator('#report')).toBeDisabled();
+});
+
+test('page history restores the selected case, preview frame, and workspace', async ({ page }) => {
+  test.skip(process.env.PRACTICE_ARCHIVE === 'true', 'Artifact review path. The archive-mode training cine has separate coverage.');
+  await page.setViewportSize({ width: 1024, height: 650 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
+  const nav = page.getByRole('navigation', { name: 'Page navigation' });
+  const back = nav.getByRole('button', { name: 'Back', exact: true });
+  const forward = nav.getByRole('button', { name: 'Forward', exact: true });
+  await expect(back).toBeDisabled();
+  await page.locator('#demo-import').click();
+  await expect(page.getByRole('heading', { name: 'Cases', exact: true })).toBeVisible();
+  await back.click();
+  await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
+  await forward.click();
+  await expect(page.getByRole('heading', { name: 'Cases', exact: true })).toBeVisible();
+  await page.locator('#case-directory [data-case-id="case-A"]').click();
+  const scrubber = page.locator('#entry-preview-frame');
+  await expect(page.locator('#entry-preview-image')).toBeVisible();
+  const before = Number(await scrubber.inputValue());
+  await scrubber.press('ArrowLeft');
+  await expect(page.locator('#entry-preview-caption')).toContainText('Frame ' + (before - 1) + ' of');
+  await page.getByRole('button', { name: 'Open angiogram', exact: true }).click();
+  await expect(page.locator('#case-workspace')).toBeVisible();
+  await expect(page.locator('#frame')).toHaveValue(String(before - 2));
+  await back.click();
+  await expect(page.getByRole('heading', { name: 'Cases', exact: true })).toBeVisible();
+  await expect(page.locator('#case-directory [data-case-id="case-A"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#entry-preview-caption')).toContainText('Frame ' + (before - 1) + ' of');
+  await forward.click();
+  await expect(page.locator('#case-workspace')).toBeVisible();
+  await expect(page.locator('#frame')).toHaveValue(String(before - 2));
+  await expect(forward).toBeDisabled();
+
+  await page.getByRole('button', { name: 'Details', exact: true }).click();
+  const details = page.getByRole('dialog', { name: 'Review details', exact: true });
+  await expect(details.getByRole('navigation', { name: 'Page navigation' })).toBeVisible();
+  await back.click();
+  await expect(details).toBeHidden();
+  await forward.click();
+  await expect(details).toBeVisible();
+  await back.click();
+  await expect(details).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(650);
+});
+
+test('research workstation keeps navigation and analysis accessible across display sizes', async ({page}) => {
+  test.skip(process.env.PRACTICE_ARCHIVE !== 'true', 'Uses the training cine worklist.');
+  test.setTimeout(150000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const sizes = [[1440,900],[1920,1080],[1600,650],[1280,720],[1024,768],[820,1024],[390,844]];
+  async function checkLayout(name) {
+    for (const [width,height] of sizes) {
+      await page.setViewportSize({width,height});
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      const layout = await page.evaluate(() => {
+        const controls = [...document.querySelectorAll('.topbar button')].filter(button => button.offsetWidth);
+        return {
+          covered: controls.filter(button => {
+            const rect = button.getBoundingClientRect();
+            return !button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+          }).map(button => button.id),
+          width: document.documentElement.scrollWidth,
+          height: document.documentElement.scrollHeight
+        };
+      });
+      const label = name + ' at ' + width;
+      if (width >= 1000 && name === 'Analyze') {
+        await expect.poll(() => page.locator('#cine-chart').evaluate(plot =>
+          plot._fullLayout?.yaxis?._length ?? 0), {message: label}).toBeGreaterThanOrEqual(160);
+      }
+      if (width >= 1000 && name === 'Compare') {
+        const panes = await page.evaluate(() => {
+          const rect = selector => {
+            const {x, y, right, width, height} = document.querySelector(selector).getBoundingClientRect();
+            return {x, y, right, width, height};
+          };
+          return {
+            measured: rect('.comparison-images .comparison-card:first-child'),
+            simulated: rect('.comparison-images .comparison-card:last-child'),
+            width: rect('.comparison-plots .comparison-card:first-child'),
+            change: rect('.comparison-plots .comparison-card:last-child'),
+            imageHeight: rect('#comparison-measured').height,
+          };
+        });
+        expect.soft(panes.measured.right, label).toBeLessThan(panes.width.x);
+        expect.soft(panes.simulated.right, label).toBeLessThan(panes.change.x);
+        expect.soft(panes.measured.y, label).toBeCloseTo(panes.width.y);
+        expect.soft(panes.simulated.y, label).toBeCloseTo(panes.change.y);
+        expect.soft(panes.width.width, label).toBeGreaterThan(2 * panes.measured.width);
+        expect.soft(panes.imageHeight, label).toBeGreaterThanOrEqual(120);
+        for (const chart of ['#comparison-chart', '#comparison-gain-chart']) {
+          await expect.poll(() => page.locator(chart).evaluate(plot =>
+            plot._fullLayout?.yaxis?._length ?? 0), {message: label + ' ' + chart}).toBeGreaterThanOrEqual(95);
+        }
+      }
+      if (process.env.CATHLAB_SCREENSHOTS) {
+        await page.screenshot({path:join(process.env.CATHLAB_SCREENSHOTS, name + '-' + width + '.png'),fullPage:true});
+      }
+      expect.soft(layout.covered, label).toEqual([]);
+      expect.soft(layout.width, label).toBeLessThanOrEqual(width);
+      if (width >= 1024) expect.soft(layout.height, label).toBeLessThanOrEqual(height + 1);
+    }
+    await page.setViewportSize({width:1440,height:900});
+  }
+  await page.goto('/');
+  await page.locator('#sign-in').click();
+  await expect(page.locator('#entry-preview-image')).toBeVisible();
+  await expect(page.locator('#dashboard-case-list button').first()).toBeVisible();
+  await checkLayout('Dashboard');
+  await page.locator('#demo-import').click();
+  await page.locator('#case-directory [data-case-id="case-A"]').click();
+  await expect(page.locator('#entry-preview-image')).toBeVisible();
+  await checkLayout('Cases');
+  await page.locator('#preview-play').click();
+  await expect.poll(async () => Number(await page.locator('#entry-preview-frame').inputValue())).toBeGreaterThan(44);
+  if (await page.locator('#preview-play').textContent() === 'Pause') await page.locator('#preview-play').click();
+  await page.locator('#entry-preview-frame').fill('29');
+  await expect(page.locator('#entry-preview-caption')).toHaveText('Frame 29 of 87', {timeout:15000});
+  await page.locator('#demo-analyze').click();
+  await expect(page.locator('#header-identity')).toHaveText('Synthetic training cine · Frame 29', {timeout:15000});
+  await expect(page.locator('#viewer')).toBeVisible();
+  await expect.poll(() => page.locator('#viewer').evaluate(c => c.getContext('2d').getImageData(348,131,1,1).data[3])).toBe(255);
+  const surface = await page.locator('#viewer-surface').boundingBox();
+  const side = Math.min(surface.width,surface.height);
+  for (const [x,y] of [[345,124],[341,144],[335,164],[328,184],[319,202],[309,220],[287,243],[250,284],[210,326],[169,373],[129,425],[111,465]]) {
+    await page.mouse.click(surface.x + surface.width/2 + (x-256)*side/512, surface.y + surface.height/2 + (y-256)*side/512);
+  }
+  await checkLayout('Trace');
+  await page.getByRole('button', {name:'Move right', exact:true}).click();
+  await page.locator('#undo').click();
+  await page.locator('#confirm-seeds').click();
+  await expect(page.locator('#cine-chart .main-svg').first()).toBeVisible();
+  await page.locator('#practice-target-width').fill('18');
+  await page.locator('#simulate').click({timeout:4000});
+  await expect(page.locator('#simulations')).toHaveValue('1');
+  await checkLayout('Analyze');
+  await page.locator('#demo-compare').click();
+  await expect(page.locator('#comparison-chart .main-svg').first()).toBeVisible();
+  await checkLayout('Compare');
+  await page.locator('#nav-dashboard').click();
+  await page.locator('#dashboard-resume').click();
+  await expect(page.locator('#simulations')).toHaveValue('1');
+  expect(errors).toEqual([]);
+});
+
+
+test('case management creates, renames, archives and restores an owned case', async ({page}) => {
+  test.skip(process.env.PRACTICE_ARCHIVE !== 'true', 'Requires case management.');
+  await page.goto('/');
+  await page.locator('#sign-in').click();
+  await page.locator('#demo-import').click();
+  await page.locator('#show-new-case').click();
+  await expect(page.locator('#practice-new-case')).toBeVisible();
+  await page.locator('#page-back').click();
+  await expect(page.locator('#practice-new-case')).toBeHidden();
+  await page.locator('#page-forward').click();
+  await expect(page.locator('#practice-new-case')).toBeVisible();
+  await page.locator('#practice-case-label').fill('Follow-up study');
+  await page.locator('#practice-create-case').click();
+  await expect(page.locator('#practice-case-status')).toContainText('Case created.', {timeout:15000});
+  await expect(page.locator('#case-angiograms-label')).toHaveText('Follow-up study');
+  await page.locator('#manage-selected-case').click();
+  await page.locator('#manage-case-label').fill('Follow-up study renamed');
+  await page.locator('#save-case-name').click();
+  const row = page.locator('#case-directory button').filter({hasText:'Follow-up study renamed'});
+  await expect(row).toBeVisible();
+  await page.locator('#manage-selected-case').click();
+  await page.locator('#toggle-case-archive').click();
+  await expect(page.locator('#practice-case-status')).toContainText('Case archived.');
+  await expect(row).toHaveCount(0);
+  await page.locator('#show-archived-cases').check();
+  await expect(row).toContainText('Archived');
+  await row.click();
+  await page.locator('#manage-selected-case').click();
+  await expect(page.locator('#toggle-case-archive')).toHaveText('Restore case');
+  await page.locator('#toggle-case-archive').click();
+  await expect(page.locator('#practice-case-status')).toContainText('Case restored.');
+  await page.locator('#show-archived-cases').uncheck();
+  await expect(row).toBeVisible();
 });

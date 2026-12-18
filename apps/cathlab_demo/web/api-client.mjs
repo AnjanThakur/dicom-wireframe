@@ -50,8 +50,11 @@ export function createApiClient(session, onUnauthorized, fetcher = fetch, authen
       if (responseType === 'image' && contentType.includes('image/png')) return response.blob();
       if (responseType === 'dicom-image' && contentType.includes('image/png')) {
         const frameCount = Number(response.headers.get('X-Frame-Count'));
-        if (Number.isInteger(frameCount) && frameCount > 0 && frameCount <= 300)
-          return { frameCount, blob: await response.blob() };
+        if (Number.isInteger(frameCount) && frameCount > 0 && frameCount <= 300) {
+          let review = null;
+          try { review = JSON.parse(response.headers.get('X-DICOM-Review')); } catch { /* Optional metadata. */ }
+          return { frameCount, review, blob: await response.blob() };
+        }
       }
       if (['json', 'artifact'].includes(responseType) && contentType.includes('application/json')) {
         try {
