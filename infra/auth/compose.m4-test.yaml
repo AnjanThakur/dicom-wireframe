@@ -1,0 +1,5 @@
+# Test-only overlay. Enables loopback browser access to the disposable fake IdP
+# and gateway fixture; stdin controls remain unpublished. Never use for runtime.
+services:
+  gateway-test:
+    networks: [auth_edge]

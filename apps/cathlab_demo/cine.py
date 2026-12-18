@@ -16,9 +16,7 @@ from .__main__ import plotly_bundle
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
 PACKAGE = ROOT / "cine_package"
-REVIEW_FILES = {
-    "cine.js": "text/javascript", "cine.css": "text/css", "styles.css": "text/css",
-}
+from .assets import PRACTICE_FILES, PRACTICE_FRAME, REVIEW_FILES
 
 
 def validate_sign_in(value):
@@ -35,6 +33,7 @@ def validate_sign_in(value):
 def create_app(*, live=False, sign_in_url=None, public_host=None):
     sign_in_url = validate_sign_in(sign_in_url) if live else None
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    assets = REVIEW_FILES if live else REVIEW_FILES | PRACTICE_FILES
     hosts = ["localhost", "127.0.0.1"]
     if public_host:
         if not public_host.replace(".", "").replace("-", "").isalnum():
@@ -52,7 +51,7 @@ def create_app(*, live=False, sign_in_url=None, public_host=None):
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
-        if request.url.path == "/":
+        if request.url.path in {"/", "/practice"}:
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; "
                 "img-src 'self' blob: data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
@@ -67,9 +66,9 @@ def create_app(*, live=False, sign_in_url=None, public_host=None):
     def asset(filename: str):
         if filename == "plotly.js":
             return Response(plotly_bundle(), media_type="text/javascript")
-        if filename not in REVIEW_FILES:
+        if filename not in assets:
             return JSONResponse({"error": {"message": "Asset not found."}}, status_code=404)
-        return FileResponse(WEB / filename, media_type=REVIEW_FILES[filename])
+        return FileResponse(WEB / filename, media_type=assets[filename])
 
     @app.get("/contract.yaml")
     def contract():
@@ -88,6 +87,14 @@ def create_app(*, live=False, sign_in_url=None, public_host=None):
             }}, status_code=503)
     else:
         from .cine_package.mock_server.main import app as mock
+
+        @app.get("/practice")
+        def practice():
+            return workspace()
+
+        @app.get("/practice/frame.png")
+        def practice_frame():
+            return FileResponse(PRACTICE_FRAME, media_type="image/png")
 
         app.mount("/", mock)
 

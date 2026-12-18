@@ -1,0 +1,62 @@
+/* Keep Keycloak's forms, validation and account actions. Apply CathLab's colors and spacing. */
+html.login-pf {
+  color-scheme: dark;
+  background: #111319;
+}
+
+.login-pf body, .pf-v5-c-login {
+  font-family: "Segoe UI", system-ui, sans-serif;
+  color: #f1f4fb;
+  background: radial-gradient(ellipse at 14% 30%, #223657, transparent 64%), #111319;
+}
+
+.pf-v5-c-login__container { padding-inline: clamp(16px, 5vw, 42px); }
+.pf-v5-c-login #kc-header, .pf-v5-c-login #kc-header-wrapper {
+  color: #f1f4fb;
+  font-weight: 700;
+  letter-spacing: -.025em;
+  text-transform: none;
+}
+
+.pf-v5-c-login .pf-v5-c-login__main {
+  color: #f1f4fb;
+  background: #1b1e26;
+  border: 1px solid #373e4c;
+  border-radius: 14px;
+  box-shadow: 0 24px 60px #08090f60;
+}
+
+.pf-v5-c-login :is(.pf-v5-c-title, .pf-v5-c-form__label, .pf-v5-c-check__label) { color: #f1f4fb; }
+.pf-v5-c-login a { color: #a5c1ff; }
+.pf-v5-c-login :is(input[type="text"], input[type="password"], input[type="email"]) {
+  min-height: 44px;
+  color: #f1f4fb;
+  background: #141820;
+  border: 1px solid #59657e;
+  border-radius: 6px;
+}
+
+.pf-v5-c-login .pf-v5-c-button.pf-m-control {
+  min-width: 44px;
+  min-height: 44px;
+  color: #d6e2ff;
+  background: #252d3d;
+}
+
+.pf-v5-c-login .pf-v5-c-button.pf-m-primary {
+  min-height: 45px;
+  color: #fff;
+  background: #275bce;
+  border: 1px solid #5381e9;
+  border-radius: 7px;
+  font-weight: 650;
+}
+
+.pf-v5-c-login .pf-v5-c-button.pf-m-primary:hover { background: #204ead; }
+.pf-v5-c-login :is(input, button, a):focus-visible { outline: 2px solid #9cbbff; outline-offset: 2px; }
+.pf-v5-c-login .pf-v5-c-helper-text__item.pf-m-error,
+.pf-v5-c-login .pf-v5-c-helper-text__item-text.pf-m-error { color: #ffb7b4; }
+
+@media (max-width: 480px) {
+  .pf-v5-c-login__main-header, .pf-v5-c-login__main-body, .pf-v5-c-login__main-footer { padding-inline: 18px; }
+}

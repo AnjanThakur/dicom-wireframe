@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+test-results/
+playwright-report/
+.env
+tmp/
+
+# Local authentication infrastructure secrets (never commit)
+infra/auth/secrets/
+
+# Isolated authentication gateway environment
+.venv-auth/
+
+# M3 bounded synthetic-only spool and fixture state
+infra/auth/spool/
+infra/auth/synthetic-state/

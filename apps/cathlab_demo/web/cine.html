@@ -1,29 +1,50 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-session="pending">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CathLab | Cine Physiology</title>
   <link rel="stylesheet" href="/assets/styles.css">
   <link rel="stylesheet" href="/assets/cine.css">
-  <script src="/assets/plotly.js" defer></script>
+  <link rel="stylesheet" href="/assets/workstation.css">
   <script src="/assets/cine.js" type="module"></script>
 </head>
 <body class="cine">
   <header class="topbar">
     <div class="brand">
       <svg viewBox="0 0 36 36" aria-hidden="true"><rect x="1" y="1" width="34" height="34" rx="9"/><path d="M8 19h5l3-8 5 14 3-6h4"/></svg>
-      <strong>CathLab</strong>
+      <div class="brand-copy"><strong>CathLab</strong><span id="header-identity"></span></div>
+      <div id="navigation-home">
+        <nav id="page-navigation" aria-label="Page navigation" hidden>
+          <button type="button" id="page-back" class="secondary small" aria-label="Back" disabled><span aria-hidden="true">←</span> Back</button>
+          <button type="button" id="page-forward" class="secondary small" aria-label="Forward" disabled>Forward <span aria-hidden="true">→</span></button>
+        </nav>
+      </div>
     </div>
+    <nav id="workflow" class="workflow" aria-label="Clinical workflow"><button type="button" id="stage-case" data-stage="case" aria-describedby="workflow-help"><b>1</b> <span class="stage-label">Case / acquisition</span><small></small></button><button type="button" id="stage-trace" data-stage="trace" aria-describedby="workflow-help"><b>2</b> <span class="stage-label">Trace</span><small></small></button><button type="button" id="stage-extraction" data-stage="extraction" aria-describedby="workflow-help"><b>3</b> <span class="stage-label">Extraction</span><small></small></button><button type="button" id="stage-physiology" data-stage="physiology" aria-describedby="workflow-help"><b>4</b> <span class="stage-label">Physiology</span><small></small></button><button type="button" id="stage-planning" data-stage="planning" aria-describedby="workflow-help"><b>5</b> <span class="stage-label">Planning</span><small></small></button><button type="button" id="stage-review" data-stage="review" aria-describedby="workflow-help"><b>6</b> <span class="stage-label">Review / export</span><small></small></button></nav>
+    <nav id="account-nav" class="account-nav" aria-label="Workspace navigation" hidden>
+      <button id="nav-dashboard" type="button" class="secondary">Dashboard</button>
+      <button id="nav-cases" type="button" class="secondary">Cases</button>
+    </nav>
+    <nav id="demo-steps" class="account-nav demo-steps" aria-label="Practice workflow" hidden>
+      <button id="demo-import" type="button" class="secondary">1. Cases</button>
+      <button id="demo-analyze" type="button" class="secondary">2. Analyze</button>
+      <button id="demo-compare" type="button" class="secondary" disabled>3. Compare</button>
+    </nav>
     <div class="header-actions">
+      <span id="operator-identity"></span>
+      <button id="open-review-details" type="button" class="secondary small" aria-haspopup="dialog" hidden>Details</button>
+      <button id="sign-out" type="button" class="secondary small" hidden>Sign out</button>
+      <button id="open-studies" type="button" class="secondary small" aria-haspopup="dialog" hidden>Studies</button>
       <span class="research" id="workspace-mode" hidden>Research demo</span>
       <details class="examples" id="case-menu">
-        <summary class="button secondary">Cases</summary>
+        <summary id="case-menu-label" class="button secondary">Cases</summary>
         <div class="card case-panel">
           <nav id="cases" aria-label="Open case"></nav>
           <form id="create-case" hidden>
+            <div id="create-notices" class="notices" role="status"></div>
             <label for="case-label">Case name</label>
-            <input id="case-label" type="text" maxlength="100" required>
+            <input id="case-label" type="text" maxlength="100" required aria-describedby="create-notices">
             <button type="submit" class="secondary">New case</button>
           </form>
           <div class="case-options">
@@ -34,57 +55,298 @@
       </details>
     </div>
   </header>
+  <section id="auth-gate" class="auth-gate" aria-labelledby="auth-heading">
+    <div class="entry-login">
+      <div class="entry-login-card">
+        <div class="brand">
+          <svg viewBox="0 0 36 36" aria-hidden="true"><rect x="1" y="1" width="34" height="34" rx="9"/><path d="M8 19h5l3-8 5 14 3-6h4"/></svg>
+          <strong>CathLab</strong>
+        </div>
+        <h1 id="auth-heading">Sign in to CathLab</h1>
+        <p>Use your organization account to open your cases.</p>
+        <p id="auth-status" role="status">Verifying session…</p>
+        <button id="sign-in" type="button" class="primary entry-forward" hidden>Sign in</button>
+        <button id="auth-reload" type="button" class="secondary" hidden>Reload</button>
+        <details id="sign-in-help">
+          <summary>Need help signing in?</summary>
+          <p>Contact your workspace administrator if you need an account or cannot sign in.</p>
+        </details>
+      </div>
+    </div>
+  </section>
   <main>
+    <p id="capability-notice" class="notice info" role="status" hidden></p>
     <div id="system-message" class="message" role="status" hidden></div>
     <div id="notice" class="message" role="status" hidden></div>
-      <div class="case-workspace" id="case-workspace" hidden>
-        <section class="studybar" aria-labelledby="case-title">
-          <div class="study-copy"><h1 id="case-title"></h1><p id="case-status"></p></div>
-          <div class="actions">
-            <label class="button secondary" for="upload">Upload angiogram</label>
-            <input type="file" id="upload" hidden>
+    <div id="background-notices" class="notices" role="status"></div>
+    <section id="operator-dashboard" class="entry-dashboard" aria-labelledby="dashboard-title" hidden>
+      <div class="entry-heading"><h1 id="dashboard-title" tabindex="-1">Dashboard</h1></div>
+      <div class="entry-case-layout entry-dashboard-layout">
+        <div class="entry-dashboard-left">
+          <section class="entry-panel dashboard-panel" aria-labelledby="dashboard-list-title">
+            <div class="entry-panel-heading"><h2 id="dashboard-list-title">Your cases</h2><p id="dashboard-case-count"></p></div>
+            <div id="dashboard-case-list" class="entry-rows" role="group" aria-labelledby="dashboard-list-title"></div>
+            <p id="dashboard-case-status" class="entry-status" role="status"></p>
+          </section>
+          <section class="entry-panel dashboard-actions" aria-labelledby="dashboard-actions-title">
+            <h2 id="dashboard-actions-title">Quick access</h2>
+            <div class="dashboard-action-list">
+
+              <button id="dashboard-resume" type="button" class="secondary entry-forward" hidden>Resume angiogram</button>
+              <button id="dashboard-shortcuts" type="button" class="secondary entry-forward" aria-haspopup="dialog">Viewer shortcuts</button>
+            </div>
+          </section>
+        </div>
+        <div id="dashboard-preview-slot" class="entry-preview-slot"></div>
+      </div>
+    </section>
+    <section id="operator-cases" class="entry-cases" aria-labelledby="operator-cases-title" hidden>
+      <div class="entry-heading"><h1 id="operator-cases-title" tabindex="-1">Cases</h1></div>
+      <div class="entry-case-layout">
+        <section class="entry-panel entry-case-panel" aria-labelledby="case-list-title">
+          <div class="practice-launch" id="cases-practice-card" hidden>
+            <div><h2>Import angiogram</h2><p id="practice-upload-context">Choose a de-identified DICOM for practice.</p></div>
+            <div class="entry-actions practice-file-actions">
+              <input id="practice-dicom-file" type="file" accept=".dcm,.dicom,application/dicom" hidden>
+              <button id="browse-practice-files" type="button" class="primary">Browse Files</button>
+            </div>
+          </div>
+          <p id="practice-upload-status" class="entry-status" role="status" hidden></p>
+          <div id="practice-import-current" class="entry-actions" hidden>
+            <button id="open-imported-practice" type="button" class="secondary">Imported DICOM</button>
+            <button id="remove-imported-practice" type="button" class="secondary">Remove file</button>
+          </div>
+          <div class="entry-panel-heading">
+            <div><h2 id="case-list-title">Case list</h2><p id="case-list-count"></p></div>
+            <div class="case-management-actions" id="case-management-actions" hidden>
+              <button id="show-new-case" type="button" class="primary small" aria-controls="practice-new-case" aria-expanded="false">New case</button>
+              <button id="manage-selected-case" type="button" class="secondary small" aria-controls="case-management" aria-expanded="false" disabled>Manage case</button>
+            </div>
+          </div>
+          <form id="practice-new-case" class="entry-case-filters" hidden>
+            <label for="practice-case-label">Case label
+              <input id="practice-case-label" name="label" placeholder="De-identified case label" maxlength="100" required autocomplete="off">
+            </label>
+            <div class="case-management-actions">
+              <button id="practice-create-case" class="primary small" type="submit">Create case</button>
+              <button id="cancel-new-case" class="secondary small" type="button">Cancel</button>
+            </div>
+          </form>
+          <form id="case-management" class="entry-case-filters" hidden>
+            <label for="manage-case-label">Case name
+              <input id="manage-case-label" maxlength="100" required autocomplete="off">
+            </label>
+            <div class="case-management-actions">
+              <button id="save-case-name" class="primary small" type="submit">Save name</button>
+              <button id="toggle-case-archive" class="secondary small" type="button">Archive case</button>
+              <button id="close-case-management" class="secondary small" type="button">Done</button>
+            </div>
+          </form>
+          <p id="practice-case-status" class="entry-status" role="status"></p>
+          <div class="entry-case-filters">
+            <label for="case-filter">Find a case<input id="case-filter" type="search" placeholder="Name or case ID" autocomplete="off"></label>
+            <label for="case-order">Sort by<select id="case-order"><option value="date">Latest added</option><option value="name">Case name</option></select></label>
+          </div>
+          <label id="case-archive-filter" class="case-archive-filter" hidden><input id="show-archived-cases" type="checkbox"> Show archived cases</label>
+          <p id="case-directory-status" class="entry-status" role="status"></p>
+          <div id="case-directory" class="entry-rows" role="group" aria-labelledby="case-list-title"></div>
+          <button id="case-directory-retry" type="button" class="secondary entry-retry" hidden>Reload cases</button>
+          <div id="case-page-controls" class="entry-actions" hidden>
+            <button id="case-page-previous" type="button" class="secondary">Previous</button>
+            <span id="case-page-position"></span>
+            <button id="case-page-next" type="button" class="secondary">Next</button>
+          </div>
+          <section id="entry-acquisition-quality" class="entry-panel" aria-labelledby="entry-quality-title" hidden>
+            <div class="entry-panel-heading"><h2 id="entry-quality-title">Acquisition checks</h2></div>
+            <dl class="entry-quality-list">
+              <div><dt>Frame rate</dt><dd id="entry-quality-rate"></dd></div>
+              <div><dt>Raw pixels</dt><dd id="entry-quality-pixels"></dd></div>
+              <div><dt>Two angles</dt><dd id="entry-quality-angles"></dd></div>
+              <div><dt>Contrast wash-in</dt><dd id="entry-quality-wash-in"></dd></div>
+            </dl>
+            <p id="entry-quality-summary"></p>
+          </section>
+        </section>
+        <div id="cases-preview-slot" class="entry-preview-slot">
+        <section id="entry-preview-panel" class="entry-panel entry-preview-panel" aria-labelledby="case-angiograms-title">
+          <div class="entry-panel-heading">
+            <div><h2 id="case-angiograms-title">Angiograms</h2><p id="case-angiograms-label" hidden></p></div>
+            <div class="entry-series-pages" id="series-pages" hidden>
+              <button id="series-page-previous" type="button" class="secondary" aria-label="Previous angiograms">‹</button>
+              <span id="series-page-position"></span>
+              <button id="series-page-next" type="button" class="secondary" aria-label="Next angiograms">›</button>
+            </div>
+          </div>
+          <div id="case-angiograms" class="entry-rows" role="group" aria-labelledby="case-angiograms-title"></div>
+          <figure class="entry-preview">
+            <canvas id="entry-preview-image" aria-label="Angiogram frame preview" hidden></canvas>
+            <p id="entry-preview-status" class="entry-status" role="status"></p>
+            <figcaption id="entry-preview-caption" hidden></figcaption>
+          </figure>
+          <div id="entry-preview-controls" class="entry-preview-controls" hidden>
+            <button id="preview-play" type="button" class="secondary small" disabled>Play</button>
+            <select id="preview-speed" aria-label="Preview speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+            <label for="entry-preview-frame">Frame</label>
+            <input id="entry-preview-frame" type="range" min="1" max="1" value="1">
+            <output id="entry-preview-position" for="entry-preview-frame"></output>
+          </div>
+          <div class="entry-preview-actions">
+            <button id="entry-preview-retry" type="button" class="secondary" hidden>Retry preview</button>
+            <button id="entry-open-angiogram" type="button" class="primary entry-forward" disabled>Open angiogram</button>
           </div>
         </section>
+        </div>
+      </div>
+    </section>
+      <div class="case-workspace" id="case-workspace" hidden>
+        <section class="studybar" aria-labelledby="case-title">
+          <div class="study-copy"><h1 id="case-title"></h1><p id="case-status"></p><p id="derived-status"></p><span id="acquisition-identity"></span></div>
+          <div class="actions">
+            <label class="button secondary" for="upload" id="upload-label">Upload angiogram</label>
+            <input type="file" id="upload" hidden aria-describedby="upload-notices">
+            <div id="upload-notices" class="notices" role="status"></div>
+          </div>
+        </section>
+        <p id="workflow-help" class="workflow-help" role="status"></p>
         <div class="cine-grid">
-          <div class="cine-column">
+
+          <div class="cine-column" id="image-column">
             <section class="card" aria-labelledby="cine-title">
-              <div class="card-heading">
-                <h2 id="cine-title">Angiogram</h2>
-                <div class="actions">
-                  <label for="series" id="series-picker" hidden>Series<select id="series"></select></label>
-                  <button type="button" class="secondary small" id="edit-selection" hidden>Edit trace</button>
-                </div>
-              </div>
               <div class="card-content">
+                <div id="viewer-pane" class="viewer-pane">
+                <div id="viewer-toolbar" class="viewer-toolbar" aria-label="Angiogram tools" hidden>
+                  <h2 id="cine-title">Angiogram</h2>
+                  <div id="practice-save-controls" hidden>
+                    <span id="practice-save-status" role="status"></span>
+                    <button type="button" id="practice-retry-save" class="secondary small" hidden>Retry save</button>
+                  </div>
+                  <div id="viewer-interaction-tools" class="viewer-tool-group" role="group" aria-label="Viewer interaction">
+                    <button type="button" data-viewer-tool="select" class="secondary small" aria-pressed="true">Select</button>
+                    <button type="button" data-viewer-tool="inspect" class="secondary small" aria-pressed="false">Inspect</button>
+                    <button type="button" data-viewer-tool="pan" class="secondary small" aria-pressed="false">Pan</button>
+                    <button type="button" data-viewer-tool="zoom" class="secondary small" aria-pressed="false" title="Use the mouse wheel to zoom over the angiogram">Zoom</button>
+                  </div>
+                  <div id="practice-wall-navigation" class="viewer-tool-group" role="group" aria-label="Wall sample" hidden>
+                    <button type="button" id="practice-wall-previous" class="secondary small" aria-label="Previous wall sample">‹</button>
+                    <button type="button" id="practice-wall-next" class="secondary small" aria-label="Next wall sample">›</button>
+                  </div>
+                  <div class="viewer-tool-group" role="group" aria-label="Zoom">
+                    <button type="button" id="viewer-zoom-out" class="secondary small" aria-label="Zoom out">−</button>
+                    <output id="viewer-zoom-value" aria-label="Zoom level">100%</output>
+                    <button type="button" id="viewer-zoom-in" class="secondary small" aria-label="Zoom in">+</button>
+                  </div>
+                  <div id="viewer-main-actions" class="viewer-tool-group viewer-actions">
+                    <button type="button" class="secondary small" id="edit-selection" hidden>Edit trace</button>
+                    <button type="button" class="secondary small" id="practice-edit-walls" aria-controls="practice-wall-actions" aria-expanded="false" title="Optional correction for a misplaced vessel edge" hidden>Edit walls</button>
+                    <button type="button" id="viewer-reset" class="secondary small" title="Fit image and reset brightness and contrast">Reset</button>
+                    <button type="button" id="viewer-expand" class="secondary small" aria-expanded="false" aria-controls="viewer-dialog">Expand</button>
+                  </div>
+                  <div id="practice-wall-actions" class="viewer-tool-group viewer-actions" role="group" aria-label="Wall correction" hidden>
+                    <button type="button" id="practice-cancel-walls" class="secondary small">Cancel</button>
+                    <button type="button" id="practice-apply-walls" class="primary small" aria-label="Apply walls">Apply</button>
+                  </div>
+                  <div class="viewer-adjustments">
+                    <label for="viewer-brightness"><span>Brightness</span><input id="viewer-brightness" type="range" min="50" max="150" value="100"><output id="brightness-value" for="viewer-brightness">100%</output></label>
+                    <label for="viewer-contrast"><span>Contrast</span><input id="viewer-contrast" type="range" min="50" max="150" value="100"><output id="contrast-value" for="viewer-contrast">100%</output></label>
+                  </div>
+                  <p id="practice-wall-help" class="hint" hidden>Drag a numbered handle to the vessel edge.</p>
+                  <p id="practice-inline-help" class="hint" hidden>Select at least six points, then choose Analyze.</p>
+                </div>
                 <p id="image-empty" class="hint" hidden>Upload an angiogram to begin.</p>
                 <div class="image-stage cine-image" id="image-stage">
-                  <canvas id="viewer" width="512" height="512" aria-label="Cine frame and vessel markers"></canvas>
+                  <div id="viewer-surface" class="viewer-surface" tabindex="0" aria-label="Angiogram viewport" aria-keyshortcuts="ArrowLeft ArrowRight Space + - 0">
+                    <canvas id="viewer" width="512" height="512" aria-label="Cine frame and vessel markers"></canvas>
+                    <button type="button" class="image-handle landing-marker" data-image-handle="start" hidden>P</button>
+                    <button type="button" class="image-handle landing-marker" data-image-handle="end" hidden>D</button>
+                    <button type="button" class="image-handle wall-marker" data-image-handle="0" hidden>1</button>
+                    <button type="button" class="image-handle wall-marker" data-image-handle="1" hidden>2</button>
+                  </div>
                   <p id="frame-message" role="status" hidden></p>
                 </div>
+                <div class="practice-overlay-key" id="practice-overlay-key" role="group" aria-label="Angiogram comparison" hidden>
+                  <label><input type="checkbox" id="practice-contours" checked>Measured edges</label>
+                  <label><input type="checkbox" id="practice-markers" checked>Boundaries</label>
+                  <label class="simulated-edge-key">
+                    <input type="checkbox" id="practice-show-widening" aria-controls="viewer" checked>
+                    Show simulated widening
+                  </label>
+                </div>
                 <div class="cine-frame actions" id="frame-controls">
+                  <button type="button" class="secondary small" id="play-cine" aria-pressed="false">Play</button>
                   <button type="button" class="secondary small" id="previous-frame" aria-label="Previous frame">‹</button>
                   <label for="frame">Frame</label><input type="range" id="frame" min="0" max="0" value="0" step="1">
                   <output id="frame-readout" for="frame">—</output>
                   <button type="button" class="secondary small" id="next-frame" aria-label="Next frame">›</button>
-                  <button type="button" class="secondary small" id="reference-frame" hidden>Show trace</button>
+                  <select id="cine-speed" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
                 </div>
+                <div class="viewer-frame-meta" id="viewer-frame-meta" hidden>
+                  <span id="cine-fps"></span>
+                  <span id="viewer-reference"></span>
+                  <button type="button" class="secondary small" id="reference-frame" hidden>Return to reference</button>
+                </div>
+                </div>
+                <section id="linked-panel" class="transit-meta" hidden aria-label="Selected vessel position">
+                  <strong>Selected vessel position</strong>
+                  <div id="linked-fields"></div>
+                  <button id="clear-linked" type="button" class="secondary small">Clear position</button>
+                </section>
+                <p id="precheck-advisory" class="hint" hidden></p>
+                <details id="landmark-key" hidden><summary>Landmarks</summary><ol></ol></details>
                 <div id="precheck-notices" class="notices"></div>
-                <details id="image-details" class="user-details" hidden>
-                  <summary>Image details</summary>
-                  <p class="hint" id="series-meta"></p>
-                  <button type="button" class="secondary small" id="delete-series" hidden>Remove series</button>
-                </details>
+                <div id="acquisition-notices" class="notices" role="status"></div>
+
               </div>
             </section>
+
+          </div>
+          <div class="cine-column" id="analysis-column">
+<aside id="acquisition-panel" class="card acquisition-panel" aria-label="Acquisitions"><h2>Acquisitions</h2><label for="series" id="series-picker" hidden>Series<select id="series"></select></label><p class="hint" id="series-meta"></p><p id="gallery-caption" class="hint"></p><div id="acquisition-gallery"></div><div class="actions"><button id="gallery-previous" class="secondary small" type="button">Previous</button><button id="gallery-next" class="secondary small" type="button">Next</button></div>                <details id="image-details" class="user-details" hidden>
+                  <summary>Image details</summary>
+                  <p class="hint" id="acquisition-metadata"></p>
+                  <button type="button" class="secondary small" id="delete-series" hidden>Remove series</button>
+                </details>                <details id="result-details" class="user-details" hidden>
+                  <summary>More results</summary><label for="display-precision">Measurement precision<select id="display-precision"><option value="compact">Rounded</option><option value="full">Full precision</option></select></label>
+
+
+                <label class="check companion-toggle"><input id="dual-profile" type="checkbox"> Show diameter alongside</label></details></aside>
             <section class="card" id="trace-panel" aria-labelledby="trace-title" hidden>
               <div class="card-heading"><h2 id="trace-title">Trace vessel</h2><span class="chip" id="point-count"></span></div>
               <div class="card-content">
-                <p class="hint" id="trace-guide">Click at least six points from the start of the vessel to the end.</p>
+                <p class="hint" id="trace-guide">Unconfirmed draft. Add at least six vessel points in order. Select or drag a point to correct it.</p>
                 <div class="actions">
                   <button class="secondary small" id="undo" type="button">Undo</button>
+                  <button class="secondary small" id="redo" type="button">Redo</button>
                   <button class="secondary small" id="reset-points" type="button">Clear</button>
                   <button class="secondary small" id="cancel-selection" type="button" hidden>Cancel edit</button>
+                  <button class="secondary small" id="practice-suggest-trace" type="button" hidden>Suggest trace</button>
                   <button class="primary" id="confirm-seeds" type="button">Confirm trace</button>
+                </div>
+                <div id="trace-detail" hidden>
+                  <div class="entry-panel-heading"><h3>Point detail</h3><span id="detail-label"></span></div>
+                  <canvas id="point-lens" width="480" height="216" aria-label="Selected point on the source image"></canvas>
+                  <div class="actions" role="group" aria-label="Adjust point by one pixel">
+                    <span>Move 1 px</span>
+                    <button class="secondary small" data-offset="-1,0" type="button" aria-label="Move left">←</button>
+                    <button class="secondary small" data-offset="0,-1" type="button" aria-label="Move up">↑</button>
+                    <button class="secondary small" data-offset="0,1" type="button" aria-label="Move down">↓</button>
+                    <button class="secondary small" data-offset="1,0" type="button" aria-label="Move right">→</button>
+                  </div>
+                </div>
+                <div class="actions trace-actions" id="point-editor">
+                  <label for="selected-seed">Selected point<select id="selected-seed"><option value="">None</option></select></label>
+                  <button class="secondary small" id="delete-seed" type="button">Delete point</button>
+                  <div id="practice-branch-tools" class="actions" hidden>
+                    <label for="practice-draw-path" id="practice-draw-path-field" hidden>Draw on<select id="practice-draw-path" aria-label="Draw on"></select></label>
+                    <button class="secondary small" id="practice-branch-mode" type="button">Start branch here</button>
+                    <button class="secondary small" id="practice-remove-branch" type="button" hidden>Remove branch</button>
+                  </div>
+                  <label for="practice-polarity" id="practice-polarity-field" hidden>Vessel contrast<select id="practice-polarity"><option value="dark">Dark vessel</option><option value="bright">Bright vessel</option></select></label>
+                  <label for="selected-role" id="selected-role-field" hidden>Role<select id="selected-role">
+                    <option value="parent_immediately_downstream_of_branch">Main vessel beyond branch</option>
+                    <option value="daughter_ostium">Branch opening</option>
+                    <option value="proximal_daughter_direction">Branch direction</option>
+                  </select></label>
+                  <label for="selected-group" id="selected-group-field" hidden>Group ID<input id="selected-group" type="text"></label>
                 </div>
                 <details class="user-details" id="branch-options">
                   <summary>Branch points</summary>
@@ -101,58 +363,128 @@
                 <div id="selection-notices" class="notices" role="status"></div>
               </div>
             </section>
-          </div>
-          <div class="cine-column">
-            <section class="card" aria-labelledby="result-title">
-              <div class="card-heading"><h2 id="result-title">Results</h2><span class="chip" id="result-label" hidden></span></div>
+            <section class="card" id="analysis-panel" aria-labelledby="result-title">
+              <div class="card-heading">
+                <h2 id="result-title">Results</h2>
+                <div id="practice-physiology" hidden>
+                  <span id="practice-physiology-status" class="chip" role="status"></span>
+                  <select id="practice-physiology-demo" aria-label="Demo physiology scenario" hidden>
+                    <option value="">Choose example</option>
+                    <option value="high">Agreement example</option>
+                    <option value="abstain">Inconclusive example</option>
+                  </select>
+                  <button id="review-demo-landing" class="secondary small" type="button" hidden disabled>Review landing</button>
+                </div>
+                <span class="chip" id="result-label" hidden></span>
+              </div>
               <div class="card-content">
+                <div id="research-metrics" hidden>
+                  <div>Minimum width<strong id="minimum-width"></strong></div>
+                  <div>Max change · 1 px shift<strong id="trace-shift"></strong></div>
+                  <div>Edge review<strong id="edge-review"></strong></div>
+                  <div>Calibration<strong id="calibration-note"></strong></div>
+                </div>
+                <div class="scenario-note"><div id="demo-runs" role="img" hidden><span>A</span><span>B</span></div><span id="demo-explanation" role="status" hidden></span></div>
+                <div id="practice-path-pickers" class="actions" hidden>
+                  <label for="practice-active-path">Active vessel<select id="practice-active-path" aria-label="Active vessel"></select></label>
+                  <label for="practice-compare-path">Compare with<select id="practice-compare-path" aria-label="Compare with"></select></label>
+                </div>
+                <section id="practice-inline-comparison" aria-label="Stent comparison" hidden></section>
+                <p id="practice-chart-empty" class="hint" hidden>Analyze your trace to see the width profile.</p>
+                <p id="review-chart-empty" class="hint" hidden></p>
                 <div class="result-action" id="result-action">
                   <p class="hint" id="plot-empty"></p>
                   <div class="actions">
+                    <button id="new-analysis" class="secondary" type="button" hidden>New analysis</button>
                     <button id="precheck" class="primary" type="button" hidden>Check image</button>
                     <button id="run-extraction" class="primary" type="button" hidden>Analyze</button>
                     <button id="run-analysis" class="primary" type="button" hidden>Analyze</button>
                   </div>
                 </div>
-                <div id="jobs" class="job-list" aria-live="polite"></div>
-                <label for="transit-sample" id="transit-field" hidden>Sample<select id="transit-sample"></select></label>
-                <div id="cine-chart" aria-label="Vessel profile chart" hidden></div>
-                <p class="hint" id="plot-note" hidden></p>
-                <p class="hint" id="plot-position" hidden></p>
-                <p class="hint" id="no-call" hidden>No confident classification</p>
-                <div id="result-notices" class="notices" role="status"></div>
-                <div class="actions" id="result-tools" hidden>
-                  <button type="button" class="primary" id="plan-stent" aria-expanded="false" aria-controls="stent-card">Plan stent</button>
-                  <button type="button" class="secondary" id="report">Download report</button>
-                </div>
-                <details id="result-details" class="user-details" hidden>
-                  <summary>More results</summary>
+                <div id="analysis-action-notices" class="notices" role="status"></div>
+                <button id="recheck-analysis" class="secondary small" type="button" hidden>Check analysis status</button>
+                <div id="jobs" class="job-list" aria-live="polite" aria-label="Job status and clinical notices"></div>
                   <div class="actions plot-tabs" aria-label="Chart view">
-                    <button type="button" class="secondary small" data-view="results" aria-pressed="true">Pressure loss</button>
+                    <button type="button" class="secondary small" data-view="results" aria-pressed="true">Physiology</button>
                     <button type="button" class="secondary small" data-view="diameter" aria-pressed="false">Diameter</button>
                     <button type="button" class="secondary small" data-view="transit" aria-pressed="false">Contrast over time</button>
                   </div>
+                <div class="transit-controls"><label for="transit-sample" id="transit-field" hidden>Sample<select id="transit-sample"></select></label>
+                <div id="transit-navigation" class="actions" hidden><button id="sample-previous" class="secondary small" type="button">Previous sample</button><button id="sample-next" class="secondary small" type="button">Next sample</button></div></div>
+                <div class="profile-workspace">
+                <div id="chart-stage" class="chart-stage">
+                  <div id="cine-chart" aria-label="Vessel profile chart" hidden></div>
+                  <button type="button" class="interval-handle" data-boundary="proximal_arc_mm" hidden>P</button>
+                  <button type="button" class="interval-handle" data-boundary="distal_arc_mm" hidden>D</button>
+                </div>
+                <section id="companion-panel" aria-label="Linked diameter profile" hidden><h3>Diameter · linked position</h3><div id="diameter-chart" aria-label="Companion diameter chart" hidden></div></section>
+                </div>
+                <p id="interval-overlay-label" class="hint" hidden></p>
+                <div id="transit-meta" class="transit-meta" hidden></div>
+                <div class="chart-feedback">
+                  <p class="hint" id="plot-note" hidden></p>
+                  <p class="hint" id="plot-position" hidden></p>
+                </div>
+                <p class="hint" id="no-call" hidden>No confident classification</p>
                   <div class="result-meta" id="result-meta" hidden>
                     <div><strong>Residual pattern</strong><p id="residual"></p></div>
                     <div><strong>Expansion envelope</strong><p id="envelope"></p></div>
                   </div>
-                </details>
+                <div class="actions" id="result-tools" hidden>
+                  <button type="button" class="primary" id="plan-stent" aria-expanded="false" aria-controls="stent-card">Plan stent</button>
+                  <button type="button" class="secondary" id="open-image-comparison" aria-haspopup="dialog" hidden>Compare images</button>
+                  <button type="button" class="secondary" id="report">Download report</button>
+                  <button type="button" class="secondary" id="print-research" hidden>Print view</button>
+                  <button type="button" class="secondary" id="provenance" aria-controls="audit-panel" aria-expanded="false">View provenance</button>
+                  <button type="button" class="secondary small" id="practice-add-branch" hidden>Add branch</button>
+                </div>
+                <div id="export-notices" class="notices" role="status"></div>
+                <div id="simulation-integrity" class="notices" role="status"></div>
+                <section id="audit-panel" class="user-details" aria-labelledby="audit-title" hidden>
+                  <h3 id="audit-title">Audit and traceability</h3>
+                  <p class="hint" id="analysis-version"></p>
+                  <p id="clinical-audit-note" class="hint">The service supplies these audit identifiers. Acquisition lineage cannot be independently verified.</p>
+                  <dl id="ledger" class="ledger" hidden></dl>
+                </section>
+
               </div>
             </section>
             <section class="card" id="stent-card" aria-labelledby="landing-title" hidden>
-              <div class="card-heading"><h2 id="landing-title">Stent plan</h2><span class="chip" id="interval-caption"></span></div>
+              <div class="card-heading"><h2 id="landing-title">Landing / simulation</h2><span class="chip" id="interval-caption"></span></div>
+              <p id="practice-plan-empty" class="hint" hidden>Analyze your trace to set stent boundaries and simulate widening.</p>
               <div class="card-content" id="stent-panel">
-                <div class="landing">
-                  <label for="proximal">Stent start <output id="proximal-value" for="proximal"></output></label>
-                  <input type="range" id="proximal" step="0.001">
-                  <label for="distal">Stent end <output id="distal-value" for="distal"></output></label>
-                  <input type="range" id="distal" step="0.001">
+                <div id="practice-spans" class="actions" hidden>
+                  <label for="practice-stent-select">Stent<select id="practice-stent-select"></select></label>
+                  <button id="practice-add-stent" type="button" class="secondary small" aria-label="Add stent">Add</button>
+                  <button id="practice-remove-stent" type="button" class="secondary small" aria-label="Remove selected stent">Remove</button>
                 </div>
+                <div class="landing">
+                  <label for="proximal">Proximal (P) <output id="proximal-value" for="proximal"></output></label>
+                  <input type="range" id="proximal" min="0" step="any">
+                  <label for="distal">Distal (D) <output id="distal-value" for="distal"></output></label>
+                  <input type="range" id="distal" step="any">
+                </div>
+                <p id="landing-clearance" class="hint" hidden></p>
+                <div class="actions" id="stent-interval-actions"><span id="evaluation-status" role="status"></span><button id="reset-interval" type="button" class="secondary small" aria-label="Reset initial interval">Reset bounds</button></div>
+                <p id="simulation-interval" class="hint" hidden></p>
                 <div id="landing-notices" class="notices" role="status"></div>
+                <label id="practice-width-dips" hidden>
+                  <select id="practice-dip-choice" aria-label="Detected narrowings"></select>
+                </label>
                 <div class="actions virtual-actions">
-                  <label for="stent-diameter">Stent diameter (mm)<input id="stent-diameter" type="number" value="3" min="0.5" max="6" step="any"></label>
+                  <label for="stent-diameter" id="clinical-stent-size">Stent diameter (mm)<input id="stent-diameter" type="number" value="3" min="0.5" max="6" step="any"></label>
+                  <label for="practice-target-width" id="practice-stent-size" hidden>
+                    <span>Target <span class="practice-target-detail">width </span>(px)</span>
+                    <input id="practice-target-width" type="number" step="any" aria-label="Target width (px)" aria-describedby="practice-width-suggestion">
+                  </label>
                   <button id="simulate" class="primary" type="button">Simulate</button>
                 </div>
+                <div id="practice-width-reference" class="actions" hidden>
+                  <p id="practice-width-suggestion" class="hint"><span id="practice-suggested-target"></span><span id="practice-suggested-endpoints"></span></p>
+                  <button id="practice-use-width" class="secondary small" type="button" hidden>Use suggestion</button>
+                </div>
+                <p id="practice-simulation-note" class="hint" hidden>Practice only. The target is at mid-span. Widening blends in at both ends.</p>
+                <p id="simulation-lineage" class="hint" hidden>Simulation acquisition ownership cannot be verified when this case has multiple acquisitions.</p>
                 <label for="simulations" id="simulation-field" hidden>Compare<select id="simulations"><option value="">Baseline only</option></select></label>
                 <div id="simulation-notices" class="notices" role="status"></div>
               </div>
@@ -160,12 +492,77 @@
           </div>
         </div>
       </div>
-    <footer id="test-tools" hidden>
-      <div class="actions">
-        <span class="hint" id="analysis-version"></span>
-        <button type="button" class="secondary small" id="provenance">View provenance</button>
+    <dialog id="viewer-dialog" class="viewer-dialog" aria-label="Expanded angiogram"></dialog>
+    <dialog id="review-details" class="study-screen compact-dialog" aria-labelledby="review-details-title">
+      <header><h2 id="review-details-title">Review details</h2><form method="dialog"><button class="secondary small">Close</button></form></header>
+      <div class="review-details-content">
+        <div id="review-details-acquisition"></div>
+        <div id="review-details-notes"></div>
       </div>
-      <dl id="ledger" class="ledger" hidden></dl>
+      <div id="practice-details" hidden>
+        <h3>Practice angiogram</h3>
+        <p>Use Select to place at least six points along the vessel. Calculate measures the visible width in pixels between your first and last points.</p>
+        <p>After measuring, open Plan stent to choose an interval and compare the measured width with the simulated widening.</p>
+      </div>
+    </dialog>
+    <dialog id="viewer-shortcuts" class="study-screen compact-dialog" aria-labelledby="viewer-shortcuts-title">
+      <header><h2 id="viewer-shortcuts-title">Viewer shortcuts</h2><form method="dialog"><button class="secondary small">Close</button></form></header>
+      <dl class="shortcut-list">
+        <div><dt>Previous or next frame</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd></div>
+        <div><dt>Play or pause</dt><dd><kbd>Space</kbd></dd></div>
+        <div><dt>Zoom in or out</dt><dd><kbd>+</kbd> <kbd>−</kbd></dd></div>
+        <div><dt>Fit image</dt><dd><kbd>0</kbd></dd></div>
+      </dl>
+      <p>Focus the angiogram to use these shortcuts.</p>
+    </dialog>
+    <dialog id="study-library" class="study-screen" aria-labelledby="library-title">
+      <header><h2 id="library-title">Studies</h2><form method="dialog"><button class="secondary small">Close</button></form></header>
+      <div class="library-layout">
+        <section class="study-list-panel" aria-label="Available studies">
+          <button id="library-import" type="button" class="secondary" hidden>Import angiogram</button>
+          <h3>Available studies</h3>
+          <nav id="library-cases" aria-label="Available study list"></nav>
+          <div class="study-pagination">
+            <button id="library-previous" type="button" class="secondary small">Previous</button>
+            <span id="library-page" role="status"></span>
+            <button id="library-next" type="button" class="secondary small">Next</button>
+          </div>
+        </section>
+        <section class="study-preview-panel" aria-labelledby="library-preview-title">
+          <h3 id="library-preview-title">Select a study</h3>
+          <div class="study-image"><canvas id="library-image" width="512" height="512" aria-label="Selected study frame"></canvas></div>
+          <div class="study-preview-controls">
+            <label for="library-series">Acquisition<select id="library-series" disabled></select></label>
+            <label for="library-frame">Frame<input id="library-frame" type="range" min="0" max="0" value="0" disabled></label>
+            <output id="library-frame-position" for="library-frame"></output>
+          </div>
+          <form method="dialog"><button id="library-workspace" class="primary" disabled>Open workspace</button></form>
+        </section>
+      </div>
+    </dialog>
+    <dialog id="image-comparison" class="study-screen" aria-labelledby="comparison-title">
+      <div id="comparison-content">
+      <header><h2 id="comparison-title">Stent comparison</h2><span id="comparison-settings"></span>
+        <button type="button" id="comparison-report" class="secondary small">Export</button>
+        <select id="comparison-zoom" aria-label="Zoom both images"><option value="1">Fit both</option><option value="2">2×</option><option value="3">3×</option></select><form method="dialog"><button id="back-from-comparison" class="secondary small" aria-label="Close comparison">Back to analysis</button></form></header>
+      <div class="comparison-images">
+        <section class="comparison-card"><h3>Measured vessel</h3><div class="study-image"><canvas id="comparison-measured" width="512" height="512" aria-label="Measured vessel walls"></canvas></div></section>
+        <section class="comparison-card is-simulated"><h3>Simulated widening</h3><div class="study-image"><canvas id="comparison-simulated" width="512" height="512" aria-label="Simulated widening on the same frame"></canvas></div></section>
+      </div>
+      <div id="comparison-summary" class="comparison-summary"></div>
+      <div class="comparison-plots">
+        <section class="comparison-card">
+          <div class="comparison-plot-heading">
+            <h3>Vessel width (px)</h3>
+            <div class="comparison-width-key"><span>Measured</span><span>Simulated</span></div>
+          </div>
+          <div id="comparison-chart" aria-label="Measured and simulated vessel width profile"></div>
+        </section>
+        <section class="comparison-card"><h3>Width change (px)</h3><div id="comparison-gain-chart" aria-label="Simulated width change along the measured trace"></div></section>
+      </div>
+      </div>
+    </dialog>
+    <footer id="test-tools" hidden>
       <details id="developer" hidden>
         <summary>Test scenarios</summary>
         <form id="scenario-form" class="actions">

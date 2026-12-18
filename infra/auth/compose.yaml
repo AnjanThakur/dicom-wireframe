@@ -1,0 +1,99 @@
+name: cine-auth
+
+# Local, synthetic-only authentication infrastructure for M1.
+# This stack is not a production deployment and does not provide the gateway,
+# OIDC callback/session handling, clinical proxy or frontend authentication.
+
+services:
+  postgres:
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    container_name: cine-auth-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+    env_file:
+      - ./secrets/postgres.env
+    volumes:
+      # PostgreSQL 18+ expects the mount at /var/lib/postgresql and keeps
+      # version-specific data below it. The old .../data mount is rejected.
+      - postgres_data:/var/lib/postgresql
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - auth_backend
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 15s
+    mem_limit: 1g
+    cpus: 1.0
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406
+    container_name: cine-auth-keycloak
+    restart: unless-stopped
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_HOSTNAME: http://127.0.0.1:8080
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_HTTP_MANAGEMENT_PORT: "9000"
+      KC_HTTP_MANAGEMENT_HEALTH_ENABLED: "true"
+      KC_METRICS_ENABLED: "false"
+      KC_LOG_LEVEL: INFO
+      KC_BOOTSTRAP_ADMIN_USERNAME: kc-bootstrap-admin
+    env_file:
+      - ./secrets/keycloak.env
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./realm:/opt/keycloak/data/import:ro
+      - ./themes/cathlab:/opt/keycloak/themes/cathlab:ro
+    networks:
+      - auth_edge
+      - auth_backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "bash -c 'exec 3<>/dev/tcp/127.0.0.1/9000; printf \"GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n\" >&3; cat <&3 | grep -q \"200 OK\"'",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 24
+      start_period: 60s
+    mem_limit: 1536m
+    cpus: 2.0
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  auth_edge:
+    driver: bridge
+  auth_backend:
+    driver: bridge
+    internal: true
+
+volumes:
+  postgres_data:
+    name: cine-auth-postgres-data

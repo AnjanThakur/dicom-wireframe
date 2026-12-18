@@ -245,6 +245,9 @@ def case_detail(c):
     if selection:
         detail["vessel_selection"] = {
             "series_id": selection["_series_id"],
+            "analysis_version": c["analysis_version"],
+            "frame_size_px": [512, 512],
+            "selection_hash": selection["selection_hash"],
             "frame_index": selection["frame_index"],
             "vessel_seeds": selection["vessel_seeds"],
             "branch_seeds": selection["branch_seeds"],

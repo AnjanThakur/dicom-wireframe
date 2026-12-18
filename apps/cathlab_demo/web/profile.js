@@ -31,7 +31,7 @@ export function pathSamples(points) {
   return { length, positions };
 }
 
-function median(values) {
+export function median(values) {
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
@@ -47,6 +47,72 @@ function intensity(image, x, y, polarity) {
     + image.data[index + image.width * 4 + 4] * (x - col);
   const value = top * (1 - (y - row)) + bottom * (y - row);
   return polarity === "bright" ? 255 - value : value;
+}
+
+function followBetween(start, end, image, polarity) {
+  const dx = end[0] - start[0], dy = end[1] - start[1];
+  const length = Math.hypot(dx, dy);
+  if (length < 8) return [start, end];
+  const steps = Math.ceil(length / 4);
+  const across = [-dy / length, dx / length];
+  const radius = Math.min(36, Math.max(4, Math.ceil(length * 0.28 / 2)));
+  let scores = new Float64Array(2 * radius + 1).fill(-Infinity);
+  scores[radius] = 0;
+  const history = [];
+  const point = (step, offset) => [
+    start[0] + dx * step / steps + across[0] * offset * 2,
+    start[1] + dy * step / steps + across[1] * offset * 2,
+  ];
+  for (let step = 1; step <= steps; step += 1) {
+    const next = new Float64Array(scores.length).fill(-Infinity);
+    const parents = new Int16Array(scores.length);
+    const limit = step === steps ? 0 : radius;
+    for (let offset = -limit; offset <= limit; offset += 1) {
+      const [x, y] = point(step, offset);
+      const center = intensity(image, x, y, polarity);
+      if (center === null) continue;
+      const evidence = [3, 6, 10, 16].map(width => {
+        const left = intensity(image, x - across[0] * width, y - across[1] * width, polarity);
+        const right = intensity(image, x + across[0] * width, y + across[1] * width, polarity);
+        return left === null || right === null ? 0 : Math.min(left, right) - center;
+      });
+      const reward = Math.min(28, Math.max(0, ...evidence)) - 8 * (offset / radius) ** 2;
+      const index = radius + offset;
+      for (let previous = Math.max(0, index - 3); previous <= Math.min(scores.length - 1, index + 3); previous += 1) {
+        const score = scores[previous] + reward - 1.4 * (previous - index) ** 2;
+        if (score <= next[index]) continue;
+        next[index] = score;
+        parents[index] = previous;
+      }
+    }
+    history.push(parents);
+    scores = next;
+  }
+  if (!Number.isFinite(scores[radius])) throw new Error("The endpoints are too close to the image edge.");
+  const path = [end];
+  let index = radius;
+  for (let step = steps - 1; step > 0; step -= 1) {
+    index = history[step][index];
+    if (step % 3 === 0) path.push(point(step, index - radius));
+  }
+  return [start, ...path.reverse()];
+}
+
+export function suggestCenterline(anchors, image, polarity) {
+  if (anchors.length < 2 || anchors.length > 32) throw new Error("Mark 2 to 32 points on the vessel in order.");
+  // Keep each user mark fixed and use a bounded cross-track search between marks.
+  const path = [anchors[0]];
+  for (let i = 1; i < anchors.length; i += 1) {
+    path.push(...followBetween(anchors[i - 1], anchors[i], image, polarity).slice(1));
+    if (path.length > 512) throw new Error("Trace a shorter span or use fewer marks.");
+  }
+  // Retain six editable points even on spans near the minimum measurable length.
+  while (path.length < 6) {
+    const gaps = path.slice(1).map((point, i) => Math.hypot(point[0] - path[i][0], point[1] - path[i][1]));
+    const index = gaps.indexOf(Math.max(...gaps)) + 1;
+    path.splice(index, 0, path[index].map((value, axis) => (value + path[index - 1][axis]) / 2));
+  }
+  return path;
 }
 
 function edgeDistance(values, threshold) {
@@ -266,15 +332,18 @@ export function stentIssue(profile, start, end, targetPercent) {
   return null;
 }
 
+export function widenedWidth(width, index, start, end, targetWidth) {
+  if (width === null || index < start || index > end) return width;
+  const edge = Math.min(1, (index - start) / 3, (end - index) / 3);
+  return width + edge * Math.max(0, targetWidth - width);
+}
+
 export function simulate(profile, start, end, targetPercent) {
   const issue = stentIssue(profile, start, end, targetPercent);
   if (issue) throw new Error(issue);
-  return profile.widths.map((width, i) => {
-    if (width === null || i < start || i > end) return profile.baseline[i];
-    const edge = Math.min(1, (i - start) / 3, (end - i) / 3);
-    const widened = width + edge * Math.max(0, profile.reference * targetPercent / 100 - width);
-    return narrowing(widened, profile.reference);
-  });
+  const targetWidth = profile.reference * targetPercent / 100;
+  return profile.widths.map((width, index) =>
+    narrowing(widenedWidth(width, index, start, end, targetWidth), profile.reference));
 }
 
 export function simulatePlan(profile, stents) {

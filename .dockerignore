@@ -1,0 +1,11 @@
+**
+!apps/
+!apps/auth_gateway/
+!apps/auth_gateway/**
+apps/auth_gateway/**/__pycache__/
+apps/auth_gateway/**/.pytest_cache/
+
+!apps/cathlab_demo/
+!apps/cathlab_demo/assets.py
+!apps/cathlab_demo/web/
+!apps/cathlab_demo/web/**

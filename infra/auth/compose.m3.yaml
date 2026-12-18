@@ -1,0 +1,47 @@
+# Optional explicitly synthetic M3 routing profile. Never a production clinical backend.
+services:
+  gateway:
+    image: cine-auth-gateway:m3
+    env_file: [./secrets/proxy.env]
+    environment:
+      PRACTICE_ARCHIVE: ${PRACTICE_ARCHIVE:-false}
+    networks: [clinical_backend]
+    volumes:
+      - ./secrets/gateway-assertion-private.pem:/run/cine/assertion.pem:ro
+      - ./spool:/spool
+    depends_on:
+      synthetic-clinical: {condition: service_healthy}
+  gateway-test:
+    image: cine-auth-gateway-test:m3
+  synthetic-clinical:
+    image: cine-auth-gateway-test:m3
+    container_name: cine-synthetic-clinical
+    command: [python, -m, apps.auth_gateway.tests.synthetic_upstream]
+    environment:
+      SYNTHETIC_ENVIRONMENT: development
+      PRACTICE_ARCHIVE: ${PRACTICE_ARCHIVE:-false}
+      SYNTHETIC_ASSERTION_PUBLIC_KEY: /run/cine/assertion-public.json
+      SYNTHETIC_STATE_FILE: /synthetic-state/trust.sqlite3
+      SYNTHETIC_FIXTURE_DIRECTORY: /frozen/fixtures/oracle_spline_single
+    networks: [clinical_backend]
+    volumes:
+      - ./secrets/gateway-assertion-public.json:/run/cine/assertion-public.json:ro
+      - ./synthetic-state:/synthetic-state
+      - ../../apps/cathlab_demo/cine_package:/frozen:ro
+    read_only: true
+    tmpfs: ["/tmp:size=16m,noexec,nosuid"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    cpus: 1.0
+    healthcheck:
+      test: [CMD, python, -c, "import socket,sqlite3; sqlite3.connect('/synthetic-state/trust.sqlite3').execute('SELECT 1 FROM replay LIMIT 1'); socket.create_connection(('127.0.0.1',8090),2).close()"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "2"}
+networks:
+  clinical_backend:
+    internal: true
