@@ -896,7 +896,68 @@ html:has(.study-screen[open]) { overflow: hidden; }
 .cine #practice-path-pickers label { min-width: 0; font-size: 12px; }
 .cine #practice-path-pickers select { min-width: 0; width: 100%; font-size: 12px; min-height: 28px; padding-block: 2px; }
 .cine[data-practice-fixed] #practice-branch-tools button { min-height: 30px; padding: 3px 7px; font-size: 12px; }
-.cine[data-practice-fixed] #cine-chart:focus-visible { outline: 2px solid var(--entry-focus); outline-offset: -2px; }
+.cine[data-practice-fixed] :is(#cine-chart, #practice-resistance-chart):focus-visible { outline: 2px solid var(--entry-focus); outline-offset: -2px; }
+#practice-resistance-panel {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  grid-template-rows: auto minmax(0,1fr) auto;
+  min-height: 0;
+}
+#practice-resistance-panel:has(#practice-resistance-chart[hidden]) .practice-resistance-axis { display: none; }
+.practice-resistance-axis, .practice-resistance-key { display: flex; flex-wrap: wrap; gap: 0 9px; font-size: 12px; }
+.practice-resistance-axis { margin: 0; justify-content: space-between; }
+.practice-resistance-key > span { display: inline-flex; align-items: center; gap: 4px; color: var(--entry-muted, #365460); }
+.practice-resistance-key > span::before { content: ""; width: 14px; border-top: 2px solid #76b5f8; }
+.practice-resistance-key > .simulated::before { border-top: 2px dashed #c1a3f6; }
+.analysis-disclosures { display: contents; }
+#practice-resistance-panel > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+  padding: 2px 2px;
+}
+#practice-resistance-panel h3 { margin: 0; font-size: .92rem; }
+#practice-resistance-chart { width: 100%; height: 168px; min-width: 0; min-height: 0; }
+@media (min-width: 1000px) and (min-height: 650px) {
+  .cine #analysis-panel .profile-workspace:has(#practice-resistance-panel:not([hidden])) {
+    grid-template-columns: minmax(0,1fr);
+    grid-template-rows: minmax(0, 1.4fr) minmax(0, 1fr);
+  }
+  #practice-resistance-chart { height: 100%; }
+}
+@media (min-width: 1000px) and (min-height: 650px) and (max-height: 760px) {
+  .cine #analysis-panel:has(#practice-resistance-panel:not([hidden])) .analysis-disclosures:not(:has(details[open])) {
+    display: flex;
+    order: 20;
+    gap: 10px;
+  }
+  .cine #analysis-panel:has(#practice-resistance-panel:not([hidden])) .workstation-disclosure:not([open]) {
+    flex: 1;
+    padding-block: 2px;
+  }
+  .cine #analysis-panel:has(#practice-resistance-panel:not([hidden])) .workstation-disclosure:not([open]) > summary {
+    min-height: 21px;
+  }
+}
+@media (min-width: 1000px) and (max-width: 1150px) and (min-height: 650px) and (max-height: 760px) {
+  .cine[data-authenticated] #analysis-column:has(#practice-resistance-panel:not([hidden])) #stent-panel {
+    column-gap: 5px;
+    padding-inline: 7px;
+  }
+  .cine[data-authenticated] #analysis-column:has(#practice-resistance-panel:not([hidden])) #stent-panel #practice-spans {
+    flex-basis: 160px;
+    gap: 4px;
+  }
+  .cine[data-authenticated] #analysis-column:has(#practice-resistance-panel:not([hidden])) #stent-panel .virtual-actions {
+    flex-basis: 158px;
+    gap: 4px;
+  }
+  .cine[data-authenticated] #analysis-column:has(#practice-resistance-panel:not([hidden])) #stent-panel button {
+    padding-inline: 5px;
+  }
+}
 #practice-physiology { display: flex; align-items: center; gap: 4px; margin-left: auto; min-width: 0; }
 .cine[data-practice-fixed] #practice-physiology :is(select, button) { min-height: 27px; padding: 2px 6px; font-size: 12px; }
 .cine #practice-physiology-status { font-size: 11px; padding: 3px 5px; white-space: nowrap; }

@@ -699,3 +699,15 @@ Follow-up: removed the owner-rejected Sort by selector, its listener and history
 field. Studies retain latest-added ordering. JavaScript syntax, all three
 navigation helper tests, diff validation and a live Studies/Back/Forward browser
 check passed with no JS errors. Gateway rebuilt and healthy; data unchanged.
+
+### Synthetic physiology comparison
+
+The Analyze view adds a relative-resistance chart under Vessel width for the
+built-in synthetic frame and training cine. The model assumes circular lumen
+cross-sections and steady laminar flow. Local resistance per unit length scales
+with inverse diameter to the fourth power. Both curves use the same baseline
+normalization, and missing or tracked edges leave gaps. The simulated curve uses
+the selected plan's widening and is cleared when that plan is edited. The active
+trace determines the chart position and its linked marker on the reference frame.
+The chart is a research visualization with a qualitative vertical axis.
+[Model background](https://openstax.org/books/college-physics-2e/pages/12-4-viscosity-and-laminar-flow-poiseuilles-law)

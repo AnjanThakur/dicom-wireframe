@@ -1,9 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createPracticePlan, practiceProjection } from "../web/practice.mjs";
+import { createPracticePlan, practiceProjection, practiceResistanceCurves } from "../web/practice.mjs";
 import { practiceWideningRuns } from "../web/interval-overlay.mjs";
 
 const distance = Array.from({ length: 101 }, (_, index) => index);
+
+test("synthetic resistance uses a shared scale and leaves uncertain widths open", () => {
+  const profile = { widths: [4, 2, 4, null, 3, 4], tracked: [false, false, false, false, true, false] };
+  const curves = practiceResistanceCurves(profile, [4, 4, 4, 4, 4, 4]);
+  assert.deepEqual(curves.baseline, [1 / 16, 1, 1 / 16, null, null, 1 / 16]);
+  assert.deepEqual(curves.simulated, [1 / 16, 1 / 16, 1 / 16, null, null, 1 / 16]);
+  assert.equal(practiceResistanceCurves(profile).simulated, undefined);
+  assert.equal(practiceResistanceCurves({ widths: [4, null, 2], tracked: [false, false, false] }), null);
+});
 
 test("practice widening follows the nearby taper and blends into the selected endpoints", () => {
   const widths = distance.map(arc => arc < 30 ? 16 : arc > 70 ? 10 : 6);

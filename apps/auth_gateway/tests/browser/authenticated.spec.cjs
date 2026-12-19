@@ -156,6 +156,100 @@ test('case worklist reflows long text and recovers an unavailable preview', asyn
   await expect(page.getByRole('button', { name: 'Open angiogram', exact: true })).toBeEnabled();
 });
 
+test('synthetic physiology compares the traced and simulated vessel within the fixed workspace', async ({page}) => {
+  test.skip(process.env.PRACTICE_ARCHIVE !== 'true', 'Requires the synthetic training study.');
+  test.setTimeout(80000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/?case=case-A');
+  await page.locator('#sign-in').click();
+  await page.locator('#demo-import').click();
+  await page.locator('#case-directory [data-case-id="case-A"]').click();
+  await expect(page.locator('#entry-preview-image')).toBeVisible();
+  await page.locator('#entry-preview-frame').fill('29');
+  await expect(page.locator('#entry-preview-caption')).toHaveText('Frame 29 of 87');
+  await page.locator('#entry-open-angiogram').click();
+
+  const panel = page.locator('#practice-resistance-panel');
+  const physiology = page.locator('#practice-resistance-chart');
+  const width = page.locator('#cine-chart');
+  const controls = page.locator('#stent-card');
+  await expect(panel).toBeHidden();
+  await expect.poll(() => page.locator('#viewer').evaluate(canvas =>
+    canvas.getContext('2d').getImageData(348, 131, 1, 1).data[3])).toBe(255);
+  const surface = await page.locator('#viewer-surface').boundingBox();
+  const side = Math.min(surface.width, surface.height);
+  for (const [x,y] of [[345,124],[341,144],[335,164],[328,184],[319,202],[309,220],
+    [287,243],[250,284],[210,326],[169,373],[129,425],[111,465]]) {
+    await page.mouse.click(surface.x + surface.width / 2 + (x - 256) * side / 512,
+      surface.y + surface.height / 2 + (y - 256) * side / 512);
+  }
+  await page.locator('#confirm-seeds').click();
+  const simulated = page.locator('#practice-resistance-simulated');
+  await expect(panel.getByText('Baseline model', {exact:true})).toBeVisible();
+  await expect(simulated).toBeHidden();
+  await expect(physiology.locator('.ytick')).toHaveCount(0);
+  const plan = await controls.boundingBox();
+  await page.locator('#practice-target-width').fill('18');
+  await page.locator('#simulate').click();
+  await expect(simulated).toBeVisible();
+  await expect.poll(() => physiology.evaluate(graph => graph.data?.length ?? 0)).toBe(2);
+  expect(await physiology.evaluate(graph => {
+    const [baseline, simulated] = graph.data;
+    return simulated.line.dash === 'dash'
+      && simulated.y.some((value, i) => value !== null && value < baseline.y[i]);
+  })).toBe(true);
+  const target = await physiology.evaluate(graph => {
+    const { xaxis, yaxis } = graph._fullLayout;
+    const rect = graph.getBoundingClientRect();
+    const { x, y } = graph.data[0];
+    const i = y.findIndex((value, index) => index > 25 && index < 75 && Number.isFinite(value));
+    return {
+      x: rect.left + xaxis._offset + xaxis.l2p(x[i]),
+      y: rect.top + yaxis._offset + yaxis.l2p(y[i]),
+    };
+  });
+  await page.mouse.move(target.x, target.y);
+  await expect.poll(() => width.evaluate(graph =>
+    graph.layout.shapes.find(shape => shape.name === 'linked-position')?.line.dash)).toBe('dot');
+  await page.mouse.click(target.x, target.y);
+  await expect(page.locator('#plot-position')).toContainText('px along trace');
+  await expect.poll(() => physiology.evaluate(graph =>
+    graph.layout.shapes.find(shape => shape.name === 'linked-position')?.line.dash)).toBe('solid');
+  expect(await controls.boundingBox()).toEqual(plan);
+
+  for (const [width, height] of [[1440,900], [1280,720], [1024,650]]) {
+    await page.setViewportSize({width, height});
+    await expect.poll(() => page.evaluate(() => {
+      const main = document.querySelector('#cine-chart');
+      const model = document.querySelector('#practice-resistance-chart');
+      const content = document.querySelector('#analysis-panel > .card-content');
+      return {
+        stacked: main.getBoundingClientRect().bottom <= model.getBoundingClientRect().top + 1,
+        modelFits: model.getBoundingClientRect().bottom <= content.getBoundingClientRect().bottom + 1
+          && model.getBoundingClientRect().right <= content.getBoundingClientRect().right + 1,
+        plotsResized: [main, model].every(plot => Math.abs(plot._fullLayout?.width - plot.clientWidth) <= 1
+          && Math.abs(plot._fullLayout?.height - plot.clientHeight) <= 1),
+        contentFits: content.scrollHeight <= content.clientHeight + 1,
+        pageFits: document.documentElement.scrollHeight <= innerHeight + 1,
+      };
+    }), {message: 'Both charts fit at ' + width + ' × ' + height}).toEqual({
+      stacked: true, modelFits: true, plotsResized: true, contentFits: true, pageFits: true,
+    });
+    if (process.env.CATHLAB_SCREENSHOTS) {
+      await page.screenshot({path:join(process.env.CATHLAB_SCREENSHOTS, 'synthetic-physiology-' + width + '.png')});
+    }
+    expect(await page.locator('#cine-chart').evaluate(plot => plot._fullLayout.yaxis._length)).toBeGreaterThanOrEqual(110);
+    expect(await physiology.evaluate(plot => plot._fullLayout.yaxis._length)).toBeGreaterThanOrEqual(56);
+  }
+  await page.locator('#practice-target-width').fill('19');
+  await expect(simulated).toBeHidden();
+  await expect.poll(() => physiology.evaluate(graph => graph.data?.length ?? 0)).toBe(1);
+  await page.locator('#demo-import').click();
+  await expect(panel).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
 test('selected training cine frame starts untraced and keeps trace and simulation through page navigation', async ({ page }) => {
   test.skip(process.env.PRACTICE_ARCHIVE !== 'true', 'Requires the training cine and case worklist');
   test.setTimeout(120000);

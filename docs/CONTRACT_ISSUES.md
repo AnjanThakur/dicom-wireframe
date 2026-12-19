@@ -252,6 +252,9 @@ sessions are unchanged. Production patient identity, shared access, retention,
 backup and clinical-backend integration remain unresolved. The synthetic profile
 now defaults to the persistent archive; existing data is retained.
 
-The requested physiology-index plot was explicitly deferred after clarification.
-No numerical physiology values, manufactured curves or medical algorithms were
-added. Plan A/B are geometric research comparisons, not predicted clinical benefit.
+The later synthetic-only request adds a local relative-resistance chart. The
+chart has a qualitative vertical axis and displays distance on hover. It derives
+both curves from the accepted synthetic trace geometry and uses the same
+normalization for the baseline and the selected widening simulation. Clinical
+physiology, scalar indices and treatment guidance remain outside this demo and
+the frozen API.

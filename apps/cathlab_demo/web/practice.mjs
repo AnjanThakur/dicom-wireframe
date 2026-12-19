@@ -10,6 +10,21 @@ function practicePixels(image) {
   return ink.getImageData(0, 0, canvas.width, canvas.height);
 }
 
+// Relative resistance per unit length for synthetic, circular, laminar-flow samples.
+export function practiceResistanceCurves(profile, simulatedWidths) {
+  const reliable = profile.widths.map((width, index) =>
+    Number.isFinite(width) && width > 0 && !profile.tracked[index] ? width : null);
+  if (!reliable.some((width, index) => width !== null && index > 0 && reliable[index - 1] !== null)) return null;
+
+  // Use the same baseline normalization for both curves so widening lowers resistance on the chart.
+  const reference = Math.min(...reliable.filter(width => width !== null));
+  const relative = width => (reference / width) ** 4;
+  const baseline = reliable.map(width => width === null ? null : relative(width));
+  const simulated = simulatedWidths?.map((width, index) =>
+    reliable[index] !== null && Number.isFinite(width) && width > 0 ? relative(width) : null);
+  return { baseline, simulated };
+}
+
 export function measurePracticeTrace(image, marks, polarity = "dark") {
   const pixels = practicePixels(image);
   const points = marks.map(({ x_px, y_px }) => [x_px, y_px]);

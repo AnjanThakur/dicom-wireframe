@@ -31,6 +31,8 @@ let analysisOrderingConflict = false;
 const viewer = $("viewer");
 const ink = viewer.getContext("2d");
 const chart = $("cine-chart");
+const practiceResistancePanel = $("practice-resistance-panel");
+const practiceResistanceChart = $("practice-resistance-chart");
 const mainTracePlotStart = 0.60;
 const tabs = [...document.querySelectorAll("[data-view]")];
 const practiceCase = {
@@ -258,6 +260,8 @@ const practiceAllowed = () => state.config.synthetic_mock || state.config.practi
 const artifactReview = () => state.config.read_only && !practice();
 const practiceMeasured = () => practice() && Boolean(state.practiceProfile) && !tracing();
 const practicePlanning = () => practiceMeasured() && (state.planOpen || fixedPractice());
+const syntheticPhysiology = () => practiceMeasured() && !dicomPractice()
+  && (state.trainingCine || state.case?.case_id === practiceCase.case_id);
 const checked = () => practice() || ["passed", "passed_with_warnings", "failed"].includes(state.series?.precheck_status);
 const analysisCleared = () => !authentication.enabled || acquisitionPassed(state.series);
 const writable = () => (!state.config.read_only || practice() && practiceAllowed())
@@ -337,7 +341,9 @@ const companion = createCompanionChart($("diameter-chart"), {
 });
 const viewportLayout = attachViewportLayout({ workspace: $("case-workspace"), grid: document.querySelector('.cine-grid'),
   imageStage: $("image-stage"), chartStage: $("chart-stage"), profile: document.querySelector('.profile-workspace'),
-  companionPanel: $("companion-panel"), isInteracting: () => Boolean(boundaryHandles?.dragging || linked.current && linked.current !== linked.persistent), onChange: sizes => { companion.resize(sizes.companion); schedulePlot(); } });
+  companionPanel: $("companion-panel"),
+  isInteracting: () => Boolean(boundaryHandles?.dragging || !syntheticPhysiology() && linked.current && linked.current !== linked.persistent),
+  onChange: sizes => { companion.resize(sizes.companion); schedulePlot(); } });
 const wideProfiles = matchMedia('(min-width: 1600px)');
 $("dual-profile").checked = wideProfiles.matches;
 let profilePreference = false;
@@ -606,6 +612,7 @@ function clearAuthenticatedWorkspace() {
   shownImage = null; frameCache.clear();
   ink.clearRect(0, 0, viewer.width, viewer.height);
   window.Plotly?.purge(chart); chart.replaceChildren();
+  window.Plotly?.purge(practiceResistanceChart);
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   $('cases').replaceChildren(); $('case-menu').open = false;
   document.querySelector('main').replaceChildren();
@@ -2807,11 +2814,13 @@ function stepPracticeSample(direction) {
   chooseLinked(samples[next].arc, true);
 }
 
-chart.addEventListener("keydown", event => {
-  if (!practiceMeasured() || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
-  event.preventDefault();
-  stepPracticeSample(event.key === "ArrowRight" ? 1 : -1);
-});
+for (const profileChart of [chart, practiceResistanceChart]) {
+  profileChart.addEventListener("keydown", event => {
+    if (!practiceMeasured() || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+    event.preventDefault();
+    stepPracticeSample(event.key === "ArrowRight" ? 1 : -1);
+  });
+}
 
 function chooseBranchSample(arc, persistent) {
   if (!practiceMeasured() || editingWalls) return;
@@ -2886,6 +2895,18 @@ function updateLinked() {
     simulated: intervalGeometryCompatible() ? state.simulations.find(item => item.virtual_stent_id === state.simulatedId)?.params : null,
     position: value, persistent: linked.persistent === value, full: $("display-precision").value === 'full' });
   if (chartRendering || chart.hidden || !chart.layout || !window.Plotly) return;
+  if (!practiceResistancePanel.hidden && !practiceResistanceChart.hidden && practiceResistanceChart.layout) {
+    const resistanceShapes = (practiceResistanceChart.layout.shapes || []).filter(shape => shape.name !== "linked-position");
+    if (value) resistanceShapes.push({
+      name: "linked-position", type: "line", xref: "x", yref: "paper", x0: value.arc, x1: value.arc, y0: 0, y1: 1,
+      line: { color: "#f3c777", width: 2, dash: linked.persistent === value ? "solid" : "dot" },
+    });
+    const signature = JSON.stringify(resistanceShapes);
+    if (practiceResistanceChart.dataset.linkedShapes !== signature) {
+      practiceResistanceChart.dataset.linkedShapes = signature;
+      void Plotly.relayout(practiceResistanceChart, { shapes: resistanceShapes }).catch(() => {});
+    }
+  }
   const shapes = (chart.layout.shapes || []).filter(shape => !["linked-position", "branch-position"].includes(shape.name));
   if (branchSample && chart.layout.xaxis2) shapes.push({
     name: "branch-position", type: "line", xref: "x2", yref: "y2 domain",
@@ -2936,6 +2957,7 @@ $("viewer-surface").addEventListener("click", event => {
 }, { signal: viewerEvents.signal });
 
 function renderResults(replot = true) {
+  if (!syntheticPhysiology()) practiceResistancePanel.hidden = true;
   const { extraction, results } = state;
   // Use an available output rather than leaving the selected physiology view blank before analysis.
   if (!practice() && !tracing() && extraction && !results && state.view === 'results') state.view = 'diameter';
@@ -3163,6 +3185,54 @@ function practicePlotTop(legend) {
   return legend ? (fixedPractice() && !paired ? 27 : 35) : paired ? 24 : 10;
 }
 
+let resistanceEvents = false;
+async function renderPracticeResistance(plotly, profile, simulation, spans, colors) {
+  const graph = practiceResistanceChart;
+  const curves = practiceTools.practiceResistanceCurves(profile, simulation?.widths);
+  const empty = $("practice-resistance-empty");
+  const legend = $("practice-resistance-key");
+  legend.hidden = graph.hidden = !curves;
+  $("practice-resistance-simulated").hidden = !curves?.simulated;
+  empty.hidden = Boolean(curves);
+  empty.textContent = "Unavailable. The trace needs consecutive, reliable vessel edges.";
+  if (!curves) return;
+
+  const trace = (name, y, color, dash) => ({
+    name, x: profile.distance, y, type: "scatter", mode: "lines", connectgaps: false,
+    line: { color, dash, width: 2.5 }, hovertemplate: "%{x:.1f} px<extra>%{fullData.name}</extra>",
+  });
+  const data = [trace("Baseline model", curves.baseline, "#76b5f8", "solid")];
+  if (curves.simulated) data.push(trace("Simulated post-stent", curves.simulated, "#c1a3f6", "dash"));
+
+  try {
+    await plotly.react(graph, data, {
+      height: graph.clientHeight, width: graph.clientWidth,
+      margin: { t: 5, l: 61, r: 18, b: 17 }, shapes: spans,
+      paper_bgcolor: colors("paper", "#fff"), plot_bgcolor: colors("plot", "#f5fafa"),
+      font: { color: colors("axis", "#365460"), size: 11 },
+      showlegend: false,
+      xaxis: { fixedrange: true, range: [0, profile.length], gridcolor: colors("grid", "#dbe6e9") },
+      yaxis: { fixedrange: true, showticklabels: false,
+        rangemode: "tozero", gridcolor: colors("grid", "#dbe6e9") },
+      hovermode: "closest",
+    }, { displayModeBar: false, responsive: false, displaylogo: false });
+    graph.dataset.linkedShapes = "";
+    if (resistanceEvents || disposed) return;
+    const choose = (event, persistent) => {
+      const arc = event.points[0]?.x;
+      if (syntheticPhysiology() && !boundaryHandles?.dragging && Number.isFinite(arc)) chooseLinked(arc, persistent);
+    };
+    graph.on("plotly_hover", event => choose(event, false));
+    graph.on("plotly_click", event => choose(event, true));
+    graph.on("plotly_unhover", () => { linked.preview(null); updateLinked(); });
+    resistanceEvents = true;
+  } catch {
+    legend.hidden = graph.hidden = true;
+    empty.hidden = false;
+    empty.textContent = "The modeled curve could not be displayed.";
+  }
+}
+
 let plotEvents = false;
 async function renderPlot() {
   if (disposed) { window.Plotly?.purge(chart); return; }
@@ -3319,7 +3389,10 @@ async function renderPlot() {
       return;
     }
     chart.hidden = false;
-    const height = matchMedia("(min-width: 1000px) and (min-height: 650px)").matches ? viewportLayout.sizes.main : state.planOpen ? 238 : 286;
+    practiceResistancePanel.hidden = !syntheticPhysiology();
+    const desktop = matchMedia("(min-width: 1000px) and (min-height: 650px)").matches;
+    const height = desktop ? (practiceResistancePanel.hidden ? viewportLayout.sizes.main : $("chart-stage").clientHeight)
+      : state.planOpen ? 238 : 286;
     chart.style.height = height + 'px';
     const axis = { fixedrange: true, gridcolor: gridColor };
     const widthAxis = { ...axis, title: { text: "Width (px)" }, nticks: 4 };
@@ -3336,20 +3409,27 @@ async function renderPlot() {
     chart.setAttribute("aria-label", branch ? "Selected vessel width charts" : "Vessel profile chart");
     const axisTitle = axisY === 'Normalized contrast intensity' && height < 200 ? 'Normalized <br>contrast <br>intensity' : axisY;
     await plotly.react(chart, data, {
-      margin: { t: practicePlotTop(showLegend), l: 61, r: 18, b: 42 }, height, width: chart.clientWidth,
+      margin: { t: practicePlotTop(showLegend), l: 61, r: 18, b: practiceResistancePanel.hidden || branch ? 42 : 22 }, height, width: chart.clientWidth,
       paper_bgcolor: plotColor("paper", "#fff"), plot_bgcolor: plotColor("plot", "#f5fafa"), font: { color: plotColor("axis", "#365460"), size: 12 },
       showlegend: showLegend, legend: { orientation: "h", x: branch ? 1 : 0,
         xanchor: branch ? "right" : undefined, y: branch ? 1.12 : fixedPractice() ? 1 : 1.2,
         yanchor: branch || fixedPractice() ? "bottom" : undefined },
-      xaxis: { title: { text: axisX }, fixedrange: true, gridcolor: gridColor,
+      xaxis: { title: { text: practiceResistancePanel.hidden || branch ? axisX : "" }, fixedrange: true, gridcolor: gridColor,
         range: data[0]?.x?.length ? [data[0].x[0], data[0].x.at(-1)] : undefined },
       yaxis: branch ? { ...widthAxis, domain: [mainTracePlotStart, 1] }
         : { title: { text: axisTitle, font: axisTitle.includes('<br>') ? { size: 11 } : undefined },
           fixedrange: true, showticklabels: !isResults, gridcolor: gridColor },
       ...subplot, shapes, hovermode: "closest",
-    }, { displayModeBar: false, responsive: true, displaylogo: false });
+    }, { displayModeBar: false, responsive: practiceResistancePanel.hidden, displaylogo: false });
     if (!session.owns(context)) { chart.hidden = true; if (disposed) Plotly.purge(chart); else schedulePlot(); return; }
-    if (!plotEvents) {
+    if (!practiceResistancePanel.hidden && syntheticPhysiology()
+      && activePath === activePracticePath() && practiceSimulation === state.practicePlan?.selected
+      && practiceResistancePanel.clientWidth > 0) {
+      await renderPracticeResistance(plotly, activePath.profile, practiceSimulation,
+        shapes.filter(shape => shape.name === "simulated-interval"), plotColor);
+      if (disposed) plotly.purge(practiceResistanceChart);
+    }
+    if (!plotEvents && !disposed) {
       chart.on("plotly_hover", event => {
         if (state.view === "transit" || tracing() || boundaryHandles?.dragging) return;
         const point = event.points[0];

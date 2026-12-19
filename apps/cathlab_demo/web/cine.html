@@ -436,6 +436,18 @@
                   <button type="button" class="interval-handle" data-boundary="proximal_arc_mm" hidden>P</button>
                   <button type="button" class="interval-handle" data-boundary="distal_arc_mm" hidden>D</button>
                 </div>
+                <section id="practice-resistance-panel" aria-labelledby="practice-resistance-title" hidden>
+                  <header>
+                    <h3 id="practice-resistance-title">Modeled physiology</h3>
+                    <span id="practice-resistance-key" class="practice-resistance-key" aria-label="Curve legend" hidden>
+                      <span>Baseline model</span>
+                      <span id="practice-resistance-simulated" class="simulated" hidden>Simulated post-stent</span>
+                    </span>
+                  </header>
+                  <div id="practice-resistance-chart" aria-label="Relative resistance along the active trace" tabindex="0" hidden></div>
+                  <p id="practice-resistance-empty" class="hint" hidden>Unavailable. The trace needs consecutive, reliable vessel edges.</p>
+                  <p class="practice-resistance-axis"><span>Distance along trace (px)</span><span>Relative resistance · synthetic only</span></p>
+                </section>
                 <section id="companion-panel" aria-label="Linked diameter profile" hidden><h3>Diameter · linked position</h3><div id="diameter-chart" aria-label="Companion diameter chart" hidden></div></section>
                 </div>
                 <p id="interval-overlay-label" class="hint" hidden></p>
@@ -444,8 +456,10 @@
                   <p class="hint" id="plot-note" hidden></p>
                   <p class="hint" id="plot-position" hidden></p>
                 </div>
-                <details id="display-options" class="workstation-disclosure"><summary>Display options</summary><div id="display-options-body"></div></details>
-                <details id="analysis-info" class="workstation-disclosure"><summary>Analysis details</summary><div id="analysis-info-body"></div></details>
+                <div class="analysis-disclosures">
+                  <details id="display-options" class="workstation-disclosure"><summary>Display options</summary><div id="display-options-body"></div></details>
+                  <details id="analysis-info" class="workstation-disclosure"><summary>Analysis details</summary><div id="analysis-info-body"></div></details>
+                </div>
                 <p class="hint" id="no-call" hidden>No confident classification</p>
                   <div class="result-meta" id="result-meta" hidden>
                     <div><strong>Residual pattern</strong><p id="residual"></p></div>
