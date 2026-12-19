@@ -5,6 +5,7 @@ export function createPatientWorkspace({ request, authentication, studies, chang
   let patients = [], selected = '', mode = '', generation = 0, busy = false, enabled = false, linkOptions = [];
   let linkSequence = 0, loadingLinks = false;
   const currentPatient = () => patients.find(p => p.id === selected);
+  const studyFilter = () => JSON.stringify([selected, currentPatient()?.study_ids ?? []]);
   const status = text => { $('patient-status').textContent = text; };
   function render() {
     const picker = $('patient-select');
@@ -24,15 +25,18 @@ export function createPatientWorkspace({ request, authentication, studies, chang
       new Option(`${patient?.study_ids.includes(s.case_id) ? 'Linked · ' : ''}${s.label || s.case_id}`, s.case_id)));
     $('patient-link').disabled = $('patient-unlink').disabled = busy || loadingLinks || !options.length;
   }
-  async function load() {
+  async function load(previousFilter) {
     if (!enabled) return;
     const seq = ++generation, context = authentication.capture();
     try {
       const result = await request('/practice/archive/patients', {}, '');
       if (seq !== generation || !authentication.owns(context)) return;
+      const before = previousFilter ?? studyFilter();
       patients = result.patients;
       if (!currentPatient()) selected = '';
-      render(); changed(); return true;
+      render();
+      if (studyFilter() !== before) changed();
+      return true;
     } catch (error) {
       if (seq === generation && authentication.owns(context)) status('Patient records could not be loaded. Reopen Studies to retry.');
       return false;
@@ -46,9 +50,10 @@ export function createPatientWorkspace({ request, authentication, studies, chang
     try {
       const record = await request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, '');
       if (seq !== generation || !authentication.owns(context)) return;
+      const previousFilter = studyFilter();
       selected = record.id; mode = '';
       busy = false;
-      if (await load()) { status(success); return true; }
+      if (await load(previousFilter)) { status(success); return true; }
     } catch (error) {
       if (seq === generation && authentication.owns(context))
         status(error.payload?.detail || error.payload?.message || 'Could not confirm the change. Reload patient records before retrying.');

@@ -1052,6 +1052,16 @@ test('study acquisition gate requires an explicit current pass and rejects uncer
 
 test('persistent patients manage multiple study links, survive reload and isolate operators', async ({page,browser}) => {
   test.skip(process.env.PRACTICE_ARCHIVE !== 'true', 'Requires the persistent development archive.');
+  // Hold the initial directory reads while allowing the Manage patient choices.
+  // Linking must refresh the selected patient's studies even before the directory has loaded.
+  let releaseDirectory;
+  const firstDirectory = new Promise(resolve => { releaseDirectory = resolve; });
+  page.once('close', releaseDirectory);
+  await page.route('**/api/v1/cases?*', async route => {
+    const url = new URL(route.request().url());
+    if (route.request().method() === 'GET' && url.searchParams.get('limit') === '50') await firstDirectory;
+    await route.continue();
+  });
   await page.goto('/'); await page.locator('#sign-in').click();
   await page.locator('#demo-import').click();
   await page.locator('#new-patient').click();
@@ -1069,7 +1079,12 @@ test('persistent patients manage multiple study links, survive reload and isolat
   await page.locator('#manage-patient').click();
   await page.locator('#patient-study-select').selectOption('case-A');
   await page.locator('#patient-link').click();
-  await expect(page.locator('#case-directory button')).toHaveCount(1);
+  try {
+    await expect(page.locator('#case-directory button[data-case-id="case-A"]')).toBeVisible();
+    await expect(page.locator('#case-directory button')).toHaveCount(1);
+  } finally {
+    releaseDirectory();
+  }
   await page.locator('#show-new-case').click();
   await page.locator('#practice-case-label').fill('Synthetic follow-up');
   await page.locator('#practice-create-case').click();

@@ -288,7 +288,12 @@ const patients = createPatientWorkspace({ request, authentication, studies: () =
     directoryPage = 0;
     renderDashboard();
     if (!$("operator-cases").hidden) renderDirectory();
-    if (directoryReady) void caseList(0).catch(error => { if (!(error instanceof StaleOperation) && !disposed) void recover(error); });
+    // A patient can be saved while the initial, unfiltered list is still loading.
+    // That response is discarded when the patient changes, so refresh the visible worklist.
+    const screen = document.body.dataset.entry;
+    if (directoryReady || screen === "dashboard" || screen === "cases") {
+      void caseList(0).catch(error => { if (!(error instanceof StaleOperation) && !disposed) void recover(error); });
+    }
   },
 });
 $("display-options-body").append($("practice-overlay-key"));
