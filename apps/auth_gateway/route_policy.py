@@ -37,6 +37,9 @@ ROUTES = (
 PRACTICE_WORKSPACE = Route("/practice/archive/{caseId}/{seriesId}/workspace", ("GET", "POST"), ("frame",), "application/json")
 PRACTICE_CASE_MANAGEMENT = Route("/practice/archive/{caseId}/manage", ("POST",), (), "application/json")
 PRACTICE_QUALITY = Route("/practice/archive/{caseId}/{seriesId}/quality", ("GET",))
+PATIENTS = Route('/practice/archive/patients', ('GET', 'POST'), (), 'application/json')
+PATIENT = Route('/practice/archive/patients/{patientId}', ('POST',), (), 'application/json')
+PATIENT_STUDIES = Route('/practice/archive/patients/{patientId}/studies', ('GET', 'POST'), ('limit','offset','include_archived'), 'application/json')
 
 
 def canonical_path(raw, practice_archive=False):
@@ -50,6 +53,11 @@ def canonical_path(raw, practice_archive=False):
 
 
 def match(path, practice_archive=False):
+    if practice_archive:
+        if path == '/practice/archive/patients':
+            return PATIENTS
+        if re.fullmatch(r'/practice/archive/patients/patient-[a-f0-9]{32}(?:/studies)?', path):
+            return PATIENT_STUDIES if path.endswith('/studies') else PATIENT
     if practice_archive and re.fullmatch(r"/practice/archive/case-[A-Za-z0-9_-]+/manage", path):
         return PRACTICE_CASE_MANAGEMENT
     if practice_archive and re.fullmatch(r"/practice/archive/case-[A-Za-z0-9_-]+/practice-dicom-[a-f0-9]{32}/(?:workspace|quality)", path):

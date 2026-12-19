@@ -6,6 +6,7 @@ PRACTICE_FILES = {"practice.mjs": "text/javascript", "profile.js": "text/javascr
 PRACTICE_FRAME = Path(__file__).resolve().parent / "cine_package" / "fixtures" / "oracle_spline_single" / "frames" / "frame_0028.png"
 
 REVIEW_FILES = {
+    "patient-workspace.mjs": "text/javascript",
     "auth-session.mjs": "text/javascript",
     "navigation-trail.mjs": "text/javascript",
     "session.mjs": "text/javascript", "api-client.mjs": "text/javascript",

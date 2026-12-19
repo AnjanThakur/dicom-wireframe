@@ -114,7 +114,10 @@ export function createAuthentication({ fetcher = fetch, onEnd, onIdentity, onNot
         && /^\/practice\/archive\/case-[A-Za-z0-9_-]+\/practice-dicom-[a-f0-9]{32}\/quality$/.test(url);
       const practiceCaseManagement = method === 'POST'
         && /^\/practice\/archive\/case-[A-Za-z0-9_-]+\/manage$/.test(url);
-      if (!dicomFrame && !practiceWorkspace && !practiceQuality && !practiceCaseManagement && !url.startsWith('/api/v1/') && !['/auth/activity', '/auth/logout'].includes(url)) throw new Error('Unsupported authenticated request.');
+      const patients = ['GET', 'POST'].includes(method) && url === '/practice/archive/patients'
+        || method === 'POST' && /^\/practice\/archive\/patients\/patient-[a-f0-9]{32}(\/studies)?$/.test(url)
+        || method === 'GET' && /^\/practice\/archive\/patients\/patient-[a-f0-9]{32}\/studies\?(?:limit=\d+&offset=\d+&include_archived=(?:true|false))$/.test(url);
+      if (!dicomFrame && !practiceWorkspace && !practiceQuality && !practiceCaseManagement && !patients && !url.startsWith('/api/v1/') && !['/auth/activity', '/auth/logout'].includes(url)) throw new Error('Unsupported authenticated request.');
       if (!['GET', 'HEAD'].includes(method)) headers.set('X-CSRF-Token', token);
     },
     unauthorized(error) {

@@ -637,3 +637,65 @@ The width chart uses space previously reserved for repeated instructions and emp
 ### Training cine and case management
 
 The signed-in worklist opens the chosen synthetic cine frame in the same trace, width and comparison workspace as imported DICOMs. Back and Forward navigate screens, selected acquisitions and opened panels. The chosen simulation and trace edits remain attached to the frame. New case, rename, archive and restore are available for operator-owned saved cases.
+
+### Owner-directed study workstation and permanent patient links
+
+Delivered visible Study/Studies terminology with original backend identifiers;
+removed Find a case and its navigation/filter listeners. The selected source frame
+stays in the right desktop half in Studies, Trace, Analyze and Compare. Narrow
+screens put the viewer first. Choose stent/target/Place virtually controls are
+above the width plot. View, display, analytical, acquisition and boundary details
+use disclosures; inline warnings remain visible. Redundant P/D sliders are replaced
+by read-only details and the existing keyboard/drag-capable image/graph handles.
+
+The owner confirmed strict explicit backend pass gating for authenticated Analyze.
+Unknown, pending, failed and warning-only results stay disabled; stage submission
+also checks the pass. DICOM metadata is not an acquisition assessment. Current
+uploads remain previewable but blocked without a backend pass. Standalone legacy
+practice retains its advisory behavior. The physiology plot was explicitly deferred.
+
+Permanent patient references/labels and study links are implemented in the owned
+synthetic archive, with additive SQLite tables, authenticated/CSRF-protected
+extension routes, paged patient study lists and patient create/edit/link/unlink UI.
+New studies link to the chosen patient without replaying uncertain mutations.
+An uncertain link after successful study creation is reported separately. Archive
+persistence is now the synthetic profile default; existing volumes/secrets and
+records were not reset. See PATIENT_WORKSPACE_API.md for scope and dependencies.
+
+Plan A/B independently select measured baseline or existing simulations on the
+same frame/path. Both image/plot labels identify simulated output. Comparison
+exports capture both displayed plans rather than silently exporting another
+selected workspace simulation. Clinical report byte transport is unchanged.
+
+Executed evidence (all final checks listed here exited 0):
+
+- **67 Node tests**: `node --test apps/cathlab_demo/tests/*.test.mjs`.
+- **13 retained Python regressions**: `.venv/Scripts/python.exe -m unittest discover -s apps/cathlab_demo/tests -p 'test_cine_*.py'`.
+- **19 gateway/storage tests** in the existing Docker test image: `pytest -q -p no:cacheprovider .../test_workstation.py .../test_patient_store.py` (13 HTTP/static-boundary tests plus six patient storage/ownership/reopen tests). Host lacks pytest; no package installation was needed. Existing Authlib deprecation only.
+- **30 retained Playwright tests**: `cine-viewer.spec.cjs` and `ownership.spec.cjs`; includes DPR 1/2 transforms, playback, zoom/pan, expiry, reordered frames/results, Stage B, cancellation, polling and duplicate-submit protection.
+- **4 focused authenticated browser scenarios**: responsive research workflow with keyboard boundary editing and two-plan export; study create/rename/archive/restore; explicit acquisition gate replay; persistent patients with two linked studies, reload/edit, CSRF rejection and cross-operator denial. After final link-choice initialization correction, the patient scenario passed a focused rerun. Initial development failures are superseded, not counted as passes.
+- Read-only package `validate_static()` and `smoke()` passed with zero errors and no validator report written. `git diff --check` passed. Frozen package, original ZIP and PDF have no diff.
+- Live Keycloak/operator sign-in and synthetic workflow passed. At **1280×720, 1366×768, 1440×900, 1920×1080**, Trace/Analyze/Compare have identical right-pane bounds per viewport, no document overflow and no JS exceptions. The authenticated responsive suite additionally covers 1024×768, 1600×650, 820×1024 and 390×844. Source aspect ratio is preserved; mobile uses normal vertical flow.
+
+Screenshots outside the repo: visualization directory `01a2610c-5379-7c32-b41b-a84e47c9c71e`, `workstation-before.png` and `workstation-after-{dashboard,studies,trace,analysis,compare}.png`. Latest desktop images were visually reviewed after chart resize settlement. Playwright was used because the Browser plugin/skill is unavailable in this session. All four runtime containers are healthy.
+
+Verification scope is focused; the entire historical browser/API matrix was not
+rerun and earlier clinical acceptance counts are not reused. Real patient identity,
+institutional storage/security operations and real clinical acquisition assessment
+remain backend dependencies. No new framework/dependency, frozen-contract edit,
+clinical calculation change, commit or remote push.
+
+Final deployed-asset hashes match local `cine.js`, `workstation.css`,
+`patient-workspace.mjs` and `auth-session.mjs`. Anonymous patient reads return
+401. The responsive scenario passed again with an additional assertion that the
+entire Plotly figure fits its pane after resize; comparison export includes both
+displayed plan labels. Total unique focused checks: **133 automated tests**
+(67 Node + 13 core Python + 19 gateway/storage + 34 browser), plus live workflow,
+HTTP/static smoke and screenshot review. No outstanding task in this batch;
+backend acquisition assessment and production patient integration remain the
+explicit limitations above.
+
+Follow-up: removed the owner-rejected Sort by selector, its listener and history
+field. Studies retain latest-added ordering. JavaScript syntax, all three
+navigation helper tests, diff validation and a live Studies/Back/Forward browser
+check passed with no JS errors. Gateway rebuilt and healthy; data unchanged.

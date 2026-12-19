@@ -45,6 +45,16 @@ test('CSRF cannot be sent to external or unsupported endpoints', async () => {
   await assert.rejects(client('/unknown', json({}), ''));
   assert.equal(count, 0);
 });
+
+test('patient extension mutations receive CSRF only on the exact same-origin allowlist', async () => {
+  const h = harness(); await h.auth.start(config);
+  for (const path of ['/practice/archive/patients', '/practice/archive/patients/patient-' + 'a'.repeat(32), '/practice/archive/patients/patient-' + 'a'.repeat(32) + '/studies']) {
+    const headers = new Headers(); h.auth.prepare(path, 'POST', headers);
+    assert.equal(headers.get('X-CSRF-Token'), csrf);
+  }
+  for (const path of ['/practice/archive/patients/other', '/practice/archive/patients/../cases', 'https://outside.invalid/practice/archive/patients'])
+    assert.throws(() => h.auth.prepare(path, 'POST', new Headers()));
+});
 test('image 401 invalidates current authentication even after case navigation', async () => {
   const h = harness(); await h.auth.start(config); let finish;
   const client = createApiClient(h.session, () => h.auth.unauthorized(), () => new Promise(resolve => finish = resolve), h.auth);

@@ -2,6 +2,12 @@ export function displayMeasurement(value, kind = 'mm', full = false) {
   return Number.isFinite(value) ? full ? String(value) : value.toFixed(kind === 'px' ? 1 : 2) : 'Unavailable';
 }
 
+// Only an explicit result for this acquisition grants analysis access.
+// Missing metadata and advisory warnings must never be promoted to a pass.
+export function acquisitionPassed(series) {
+  return series?.precheck_status === 'passed';
+}
+
 // Presentation availability receives existing validated capabilities, never derives backend status.
 export function workflowStages({ series, checked, trace, drafting, extraction, physiology, planning, review, archived }) {
   return [

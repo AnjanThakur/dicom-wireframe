@@ -147,3 +147,25 @@ CI-35 remains an explicit bare-HTTP gateway-denial representation gap; no new cl
 ### M4 current execution — 2026-12-16
 
 Stages A environment, B serving, C auth ownership, D1 HTTP browser foundation and D2 final close-out are complete and locally checkpointed. Final verification on the corrected synthetic fixture schema passed all 441 unique automated tests and 31 live checks; see AUTH_M4_ACCEPTANCE.md and PROGRESS.md for exact results, resource snapshots and limitations. Preserve read-only synthetic capability limits and CI-08/32/33/35/41 dispositions. Stop after M4; M5 needs separate owner direction.
+
+### Current owner-authorized workstation refinement
+
+Keep vanilla JS/Canvas/Plotly and the existing session/API/polling boundaries.
+Rename visible worklist terms to Study; retain backend identifiers. Anchor the
+source viewer in the right desktop half on all workflow screens. Move secondary
+display, endpoint and analytical details into disclosures, with keyboard graph
+and image handles replacing redundant range sliders. Compare existing plans with
+independent A/B selectors; do not change width fitting or simulation algorithms.
+
+Require an explicit backend acquisition pass before Analyze in authenticated
+workspaces. Uploaded DICOMs without this result remain viewable and blocked;
+adding an acquisition-assessment engine is not part of this batch. The owner
+deferred the additional physiology plot.
+
+Permanent patients/study links are authorized as a separately versioned local
+archive extension, documented in PATIENT_WORKSPACE_API.md. Use existing owned
+storage and authenticated assertion/CSRF enforcement, additive tables, and no
+volume resets. Production identity matching and clinical-backend integration
+remain later work. Verify focused storage, ownership, browser workflow and
+responsive behavior; retain full-source regression results separately from
+earlier acceptance counts. No remote push is authorized.

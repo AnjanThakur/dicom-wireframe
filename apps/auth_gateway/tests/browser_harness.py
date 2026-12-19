@@ -122,6 +122,8 @@ def main():
                 db.execute('TRUNCATE gateway.sessions,gateway.login_transactions,gateway.provider_logout_events')
             with backend.connect() as db:
                 if save_uploads:
+                    db.execute('DELETE FROM practice_patient_studies')
+                    db.execute('DELETE FROM practice_patients')
                     db.execute('DELETE FROM practice_workspaces')
                     db.execute('DELETE FROM practice_series')
                     db.execute('DELETE FROM practice_case_archives')

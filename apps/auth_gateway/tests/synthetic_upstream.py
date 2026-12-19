@@ -58,6 +58,8 @@ class SyntheticUpstream:
             db.execute("CREATE TABLE IF NOT EXISTS cases(id TEXT PRIMARY KEY,owner TEXT NOT NULL,series TEXT NOT NULL,job TEXT NOT NULL)")
             if self.archive:
                 self.archive.initialize(db)
+                from . import patient_store
+                patient_store.initialize(db)
         self.app.api_route("/{path:path}",methods=["GET","POST","DELETE","PATCH","PUT","HEAD","OPTIONS"])(self.handle)
 
     @contextmanager
@@ -158,7 +160,29 @@ class SyntheticUpstream:
             self.receipts.append({'method':request.method,'target':claims['htu'],'subject':claims['sub'],'roles':claims['roles'],
                                   'headers':dict(request.headers),'body':bytes(body),'size':count,'sha256':digest.hexdigest()})
         with self.connect() as db:
-            if route is PRACTICE_CASE_MANAGEMENT:
+            if path.startswith('/practice/archive/patients') and self.archive:
+                from . import patient_store
+                try:
+                    payload = json.loads(body) if body else None
+                    parts = path.removeprefix('/practice/archive/patients').strip('/').split('/')
+                    status, payload = patient_store.handle(db, claims['sub'], request.method,
+                                                          [] if parts == [''] else parts, payload)
+                    if status == 200 and request.method == 'GET' and len(parts) == 2:
+                        rows = db.execute('''SELECT c.* FROM cases c JOIN practice_patient_studies l
+                            ON l.case_id=c.id WHERE l.patient_id=? AND c.owner=?''', (parts[0], claims['sub'])).fetchall()
+                        records = [self.record(row) for row in rows]
+                        if request.query_params.get('include_archived') != 'true':
+                            records = [record for record in records if not record['archived']]
+                        records.sort(key=lambda record: (record['created_at'], record['case_id']), reverse=True)
+                        limit = min(100, max(1, int(request.query_params.get('limit', 50))))
+                        offset = max(0, int(request.query_params.get('offset', 0)))
+                        payload = {'cases': records[offset:offset+limit], 'total': len(records), 'limit': limit, 'offset': offset}
+                except (ValueError, TypeError):
+                    status, payload = 422, {'detail': 'Enter a valid patient reference, label or study link.'}
+                if status >= 400:
+                    payload = {'error': {'code': 'PRACTICE.PATIENT', 'message': payload['detail']}}
+                result = JSONResponse(payload, status_code=status)
+            elif route is PRACTICE_CASE_MANAGEMENT:
                 result = self.manage_practice_case(db, claims['sub'], request, body)
             elif route is PRACTICE_QUALITY:
                 result = await run_in_threadpool(self.practice_quality, claims['sub'], request)

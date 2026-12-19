@@ -580,3 +580,22 @@ Acquisition-unverified physiology/reports and unsupported clinical mutations rem
 The signed-in layout scenario also tests a 650 px tall workstation, minimum plot heights, left-column image fit and alignment of both comparison rows.
 
 Training cine acceptance checks the exact selected frame, absent initial measurements, frame-specific trace restoration and comparison navigation. Case management acceptance checks creation, renaming, archive filtering and restore.
+
+### Owner-directed study workstation refinement
+
+This supersedes the preceding left-column comparison layout. Frozen acceptance
+criteria are not rewritten by the visible terminology change.
+
+| Owner request | Implementation and observed evidence |
+|---|---|
+| (a), (i): Study terminology; remove Find a case | Presentation labels changed; original API identifiers preserved. Search control and its listeners removed. Browser gate test asserts the control is absent. |
+| (b): Explicit acquisition pass before Analyze | Strict selected-series pass helper; preview and header Analyze gates; analysis submission guard. Browser replay verifies not_run/running/failed/warnings disabled and passed enabled. Unauthenticated legacy practice remains advisory. |
+| (c): Viewer remains on the same side | Equal desktop panes; viewer on the right through study preview, trace, analysis and comparison. Responsive browser scenario checks stable pane bounds and no desktop page overflow. Narrow screens place the viewer first. |
+| (d), (h), (k): Collapse secondary information | View options, Display options, Analysis details, Acquisition details and Boundary details. Critical inline notices remain visible. Source-pixel and display-control regression evidence retained separately. |
+| (e): Additional physiology plot | Deferred explicitly by the owner; no placeholder curve or numeric physiology index added. |
+| (f), (g): Place virtually; remove redundant sliders | Virtual placement label; graph/image handles retained, with read-only endpoint information and hidden numeric backing fields. Keyboard handle interaction remains the accessible editing path. |
+| (j): Permanent patients with multiple studies | Owned SQLite records/links; patient create/edit, study link/unlink and automatic link of newly created studies. Six storage tests and a browser workflow verify persistence, multiple links, owner isolation and CSRF rejection. Selected-patient worklists are paged server-side. |
+| (l): Plan A/Plan B | Independent selectors for measured baseline or existing simulated plans on the same frame/path; simulated labels and distinct line styles preserved. Responsive browser scenario compares simulations 1 and 2 and restores the selected simulation after resume. |
+
+Real clinical acquisition assessment and production patient storage/identity
+integration remain unverified backend dependencies, not completed clinical work.

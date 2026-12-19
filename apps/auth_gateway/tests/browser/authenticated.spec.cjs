@@ -22,7 +22,7 @@ test.beforeAll(async () => {
   const args = nativePython ? ['-B', '-m', 'apps.auth_gateway.tests.browser_harness']
     : ['compose', '-f', 'infra/auth/compose.yaml', '-f', 'infra/auth/compose.gateway.yaml', '-f', 'infra/auth/compose.m3.yaml', '-f', 'infra/auth/compose.m4-test.yaml',
     'run', '--rm', '-T', '--no-deps', '--name', 'cine-m4-browser-fixture', '-p', '127.0.0.1:8770:8770', '-p', '127.0.0.1:8771:8771',
-    '-e', 'CATHLAB_TEST_BIND=0.0.0.0', '-v', resolve('apps').replaceAll('\\','/') + ':/workspace/apps:ro',
+    '-e', 'CATHLAB_TEST_BIND=0.0.0.0', '-e', 'PRACTICE_ARCHIVE=' + (process.env.PRACTICE_ARCHIVE || 'false'), '-v', resolve('apps').replaceAll('\\','/') + ':/workspace/apps:ro',
     'gateway-test', 'python', '-m', 'apps.auth_gateway.tests.browser_harness'];
   fixture = spawn(nativePython || docker, args,
     { cwd: resolve('.'), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
@@ -73,7 +73,7 @@ test('sign-in leads to Dashboard, Cases and the selected case angiograms', async
   expect(frames[0]).toContain('/cases/case-A/series/ser-case-A/frames/');
   await expect(page.locator('#case-workspace')).toBeHidden();
   await page.locator('#demo-import').click();
-  await expect(page.locator('#case-filter')).toBeFocused();
+  await expect(page.locator('#operator-cases-title')).toBeFocused();
   const cases = page.locator('#case-directory');
   await expect(cases.getByRole('button')).toHaveCount(1, { timeout: 15000 });
   await expect(cases.locator('[data-case-id="case-B"]')).toHaveCount(0);
@@ -171,7 +171,7 @@ test('selected training cine frame starts untraced and keeps trace and simulatio
   await page.locator('#entry-preview-frame').fill('29');
   await expect(page.locator('#entry-preview-caption')).toHaveText('Frame 29 of 87');
   await page.locator('#entry-open-angiogram').click();
-  await expect(page.locator('#header-identity')).toHaveText('Synthetic training cine · Frame 29');
+  await expect(page.locator('#header-identity')).toHaveText('Synthetic training study · Frame 29');
   await expect(page.locator('body')).toHaveAttribute('data-practice-fixed', '');
   const back = page.locator('#page-back');
   const forward = page.locator('#page-forward');
@@ -347,7 +347,7 @@ test('saves two DICOM angiograms under one case and restores them after a fresh 
   await page.getByRole('button', {name:'New case', exact:true}).click();
   await page.getByLabel('Case label', {exact:true}).fill('Practice patient 01');
   await page.getByRole('button', {name:'Create case', exact:true}).click();
-  await expect(page.locator('#practice-case-status')).toContainText('Case created.', {timeout: 15000});
+  await expect(page.locator('#practice-case-status')).toContainText('Study created.', {timeout: 15000});
   const row = page.locator('#case-directory button').filter({hasText:'Practice patient 01'});
   await expect(row).toHaveAttribute('aria-pressed','true');
   const caseId = await row.getAttribute('data-case-id');
@@ -877,15 +877,29 @@ test('research workstation keeps navigation and analysis accessible across displ
         };
       });
       const label = name + ' at ' + width;
+      if (width >= 1000 && !['Dashboard', 'Cases'].includes(name)) {
+        const pane = await page.evaluate(() => {
+          const image = document.querySelector('#image-column').getBoundingClientRect();
+          const tasks = document.querySelector('#analysis-column').getBoundingClientRect();
+          return { imageX:image.x, right:tasks.right, widthDifference:Math.abs(image.width-tasks.width), topDifference:Math.abs(image.y-tasks.y) };
+        });
+        expect.soft(pane.imageX, label).toBeGreaterThan(width / 2);
+        expect.soft(pane.right, label).toBeLessThan(pane.imageX);
+        expect.soft(pane.widthDifference, label).toBeLessThan(2);
+        expect.soft(pane.topDifference, label).toBeLessThan(2);
+      }
       if (width >= 1000 && name === 'Analyze') {
         await expect.poll(() => page.locator('#cine-chart').evaluate(plot =>
           plot._fullLayout?.yaxis?._length ?? 0), {message: label}).toBeGreaterThanOrEqual(160);
+        await expect.poll(() => page.locator('#cine-chart').evaluate(plot =>
+          Math.abs((plot._fullLayout?.height ?? 0) - document.querySelector('#chart-stage').clientHeight)),
+        {message: label + ' chart fits its pane'}).toBeLessThanOrEqual(1);
       }
       if (width >= 1000 && name === 'Compare') {
         const panes = await page.evaluate(() => {
           const rect = selector => {
-            const {x, y, right, width, height} = document.querySelector(selector).getBoundingClientRect();
-            return {x, y, right, width, height};
+            const {x, y, right, bottom, width, height} = document.querySelector(selector).getBoundingClientRect();
+            return {x, y, right, bottom, width, height};
           };
           return {
             measured: rect('.comparison-images .comparison-card:first-child'),
@@ -895,11 +909,14 @@ test('research workstation keeps navigation and analysis accessible across displ
             imageHeight: rect('#comparison-measured').height,
           };
         });
-        expect.soft(panes.measured.right, label).toBeLessThan(panes.width.x);
-        expect.soft(panes.simulated.right, label).toBeLessThan(panes.change.x);
-        expect.soft(panes.measured.y, label).toBeCloseTo(panes.width.y);
-        expect.soft(panes.simulated.y, label).toBeCloseTo(panes.change.y);
-        expect.soft(panes.width.width, label).toBeGreaterThan(2 * panes.measured.width);
+        expect.soft(panes.width.right, label).toBeLessThan(panes.measured.x);
+        expect.soft(panes.change.right, label).toBeLessThan(panes.simulated.x);
+        // Plan controls are above the two plots on the left; both plan images
+        // occupy the stable right pane, rather than matching each plot row.
+        expect.soft(panes.measured.bottom, label).toBeLessThan(panes.simulated.y);
+        expect.soft(panes.width.bottom, label).toBeLessThan(panes.change.y);
+        expect.soft(panes.width.width / panes.measured.width, label).toBeGreaterThan(.8);
+        expect.soft(panes.width.width / panes.measured.width, label).toBeLessThan(1.2);
         expect.soft(panes.imageHeight, label).toBeGreaterThanOrEqual(120);
         for (const chart of ['#comparison-chart', '#comparison-gain-chart']) {
           await expect.poll(() => page.locator(chart).evaluate(plot =>
@@ -930,7 +947,7 @@ test('research workstation keeps navigation and analysis accessible across displ
   await page.locator('#entry-preview-frame').fill('29');
   await expect(page.locator('#entry-preview-caption')).toHaveText('Frame 29 of 87', {timeout:15000});
   await page.locator('#demo-analyze').click();
-  await expect(page.locator('#header-identity')).toHaveText('Synthetic training cine · Frame 29', {timeout:15000});
+  await expect(page.locator('#header-identity')).toHaveText('Synthetic training study · Frame 29', {timeout:15000});
   await expect(page.locator('#viewer')).toBeVisible();
   await expect.poll(() => page.locator('#viewer').evaluate(c => c.getContext('2d').getImageData(348,131,1,1).data[3])).toBe(255);
   const surface = await page.locator('#viewer-surface').boundingBox();
@@ -943,16 +960,34 @@ test('research workstation keeps navigation and analysis accessible across displ
   await page.locator('#undo').click();
   await page.locator('#confirm-seeds').click();
   await expect(page.locator('#cine-chart .main-svg').first()).toBeVisible();
+  await expect(page.locator('#proximal')).toBeHidden();
+  await expect(page.locator('#distal')).toBeHidden();
+  const boundaryBefore = await page.locator('#proximal').inputValue();
+  await page.locator('[data-image-handle="start"]').press('ArrowRight');
+  await expect(page.locator('#proximal')).not.toHaveValue(boundaryBefore);
   await page.locator('#practice-target-width').fill('18');
   await page.locator('#simulate').click({timeout:4000});
   await expect(page.locator('#simulations')).toHaveValue('1');
   await checkLayout('Analyze');
+  await page.locator('#practice-target-width').fill('19');
+  await page.locator('#simulate').click();
+  await expect(page.locator('#simulations')).toHaveValue('2');
   await page.locator('#demo-compare').click();
   await expect(page.locator('#comparison-chart .main-svg').first()).toBeVisible();
+  await page.locator('#comparison-plan-a').selectOption('1');
+  await page.locator('#comparison-plan-b').selectOption('2');
+  await expect(page.locator('#comparison-plan-a-title')).toContainText('Simulated 1');
+  await expect(page.locator('#comparison-plan-b-title')).toContainText('Simulated 2');
+  const exported = page.waitForEvent('download');
+  await page.locator('#comparison-report').click();
+  const stream = await (await exported).createReadStream();
+  let reportText = ''; for await (const chunk of stream) reportText += chunk.toString();
+  expect(reportText).toContain('Plan A · Simulated 1');
+  expect(reportText).toContain('Plan B · Simulated 2');
   await checkLayout('Compare');
   await page.locator('#nav-dashboard').click();
   await page.locator('#dashboard-resume').click();
-  await expect(page.locator('#simulations')).toHaveValue('1');
+  await expect(page.locator('#simulations')).toHaveValue('2');
   expect(errors).toEqual([]);
 });
 
@@ -970,7 +1005,7 @@ test('case management creates, renames, archives and restores an owned case', as
   await expect(page.locator('#practice-new-case')).toBeVisible();
   await page.locator('#practice-case-label').fill('Follow-up study');
   await page.locator('#practice-create-case').click();
-  await expect(page.locator('#practice-case-status')).toContainText('Case created.', {timeout:15000});
+  await expect(page.locator('#practice-case-status')).toContainText('Study created.', {timeout:15000});
   await expect(page.locator('#case-angiograms-label')).toHaveText('Follow-up study');
   await page.locator('#manage-selected-case').click();
   await page.locator('#manage-case-label').fill('Follow-up study renamed');
@@ -979,15 +1014,84 @@ test('case management creates, renames, archives and restores an owned case', as
   await expect(row).toBeVisible();
   await page.locator('#manage-selected-case').click();
   await page.locator('#toggle-case-archive').click();
-  await expect(page.locator('#practice-case-status')).toContainText('Case archived.');
+  await expect(page.locator('#practice-case-status')).toContainText('Study archived.');
   await expect(row).toHaveCount(0);
   await page.locator('#show-archived-cases').check();
   await expect(row).toContainText('Archived');
   await row.click();
   await page.locator('#manage-selected-case').click();
-  await expect(page.locator('#toggle-case-archive')).toHaveText('Restore case');
+  await expect(page.locator('#toggle-case-archive')).toHaveText('Restore study');
   await page.locator('#toggle-case-archive').click();
-  await expect(page.locator('#practice-case-status')).toContainText('Case restored.');
+  await expect(page.locator('#practice-case-status')).toContainText('Study restored.');
   await page.locator('#show-archived-cases').uncheck();
   await expect(row).toBeVisible();
+});
+
+test('study acquisition gate requires an explicit current pass and rejects uncertain checks', async ({page}) => {
+  let status = 'not_run';
+  await page.route('**/api/v1/cases**', async route => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    if (!response.headers()['content-type']?.includes('application/json')) return route.fulfill({response});
+    const body = await response.json();
+    const records = body.cases || (body.case_id ? [body] : []);
+    for (const record of records) for (const series of record.series || []) series.precheck_status = status;
+    await route.fulfill({response, json:body});
+  });
+  await page.goto('/'); await page.locator('#sign-in').click();
+  for (const value of ['not_run', 'running', 'failed', 'passed_with_warnings', 'passed']) {
+    status = value;
+    await page.goto('/');
+    await expect(page.locator('#entry-preview-image')).toBeVisible({timeout:15000});
+    await expect(page.locator('#entry-open-angiogram'))[value === 'passed' ? 'toBeEnabled' : 'toBeDisabled']();
+    await expect(page.locator('#demo-analyze'))[value === 'passed' ? 'toBeEnabled' : 'toBeDisabled']();
+  }
+  await expect(page.locator('#entry-analysis-gate')).toHaveText('Acquisition check passed');
+  await expect(page.locator('#case-filter')).toHaveCount(0);
+});
+
+test('persistent patients manage multiple study links, survive reload and isolate operators', async ({page,browser}) => {
+  test.skip(process.env.PRACTICE_ARCHIVE !== 'true', 'Requires the persistent development archive.');
+  await page.goto('/'); await page.locator('#sign-in').click();
+  await page.locator('#demo-import').click();
+  await page.locator('#new-patient').click();
+  await page.locator('#patient-reference').fill('SYN-PATIENT-01');
+  await page.locator('#patient-label').fill('Synthetic patient');
+  await page.locator('#patient-save').click();
+  await expect(page.locator('#patient-status')).toHaveText('Patient saved.');
+  const patientId = await page.locator('#patient-select').inputValue();
+  expect(patientId).toMatch(/^patient-[a-f0-9]{32}$/);
+  const missingCsrf = await page.request.post('/practice/archive/patients', {
+    headers:{Origin:origin}, data:{reference:'CSRF-REJECTED',label:'Synthetic rejected request'},
+  });
+  expect(missingCsrf.status()).toBe(403);
+  await expect(page.locator('#case-directory button')).toHaveCount(0);
+  await page.locator('#manage-patient').click();
+  await page.locator('#patient-study-select').selectOption('case-A');
+  await page.locator('#patient-link').click();
+  await expect(page.locator('#case-directory button')).toHaveCount(1);
+  await page.locator('#show-new-case').click();
+  await page.locator('#practice-case-label').fill('Synthetic follow-up');
+  await page.locator('#practice-create-case').click();
+  await expect(page.locator('#case-directory button')).toHaveCount(2);
+  await page.reload(); await page.locator('#demo-import').click();
+  await page.locator('#patient-select').selectOption(patientId);
+  await expect(page.locator('#case-directory button')).toHaveCount(2);
+  await page.locator('#manage-patient').click();
+  await page.locator('#patient-label').fill('Synthetic patient updated');
+  await page.locator('#patient-save').click();
+  await expect(page.locator('#patient-select option:checked')).toContainText('updated');
+  await command('identity', {subject:'operator-B',roles:['operator']});
+  const other = await browser.newContext();
+  const second = await other.newPage();
+  try {
+    await second.goto('/'); await second.locator('#sign-in').click();
+    await second.locator('#demo-import').click();
+    await expect(second.locator('#patient-select option')).toHaveCount(1);
+    const attempt = await second.evaluate(async id => {
+      const bootstrap = await (await fetch('/bootstrap')).json();
+      return (await fetch('/practice/archive/patients/'+id,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':bootstrap.csrf_token},body:JSON.stringify({reference:'FOREIGN',label:'Foreign update'})})).status;
+    }, patientId);
+    expect(attempt).toBe(404);
+  } finally { await other.close(); }
 });
