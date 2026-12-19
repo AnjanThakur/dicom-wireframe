@@ -235,3 +235,23 @@ The practice chart layout revision changes presentation only and adds no contrac
 ### Local case worklist
 
 Rename, archive and restore use the opt-in synthetic archive endpoint and the existing owner-scoped storage. Training cine edits are retained by frame in the tab. Persistent DICOM saves continue to use the archive.
+
+### Owner-directed workstation and patient extension
+
+The owner now explicitly requires Analyze to remain disabled unless the selected
+acquisition reports `precheck_status: passed`. This is a stricter UI entry policy,
+not a new clinical assessment or a change to the frozen advisory precheck schema.
+Uploaded practice DICOMs still report `not_run`; no raw-origin, two-angle or
+wash-in pass is inferred. They remain previewable but cannot enter analysis until
+the responsible backend provides a pass. This integration dependency is open.
+
+The owner approved permanent patient records with multiple study links. The local
+synthetic backend implements the separately documented [patient extension
+v1](PATIENT_WORKSPACE_API.md), outside the frozen API. PostgreSQL identities and
+sessions are unchanged. Production patient identity, shared access, retention,
+backup and clinical-backend integration remain unresolved. The synthetic profile
+now defaults to the persistent archive; existing data is retained.
+
+The requested physiology-index plot was explicitly deferred after clarification.
+No numerical physiology values, manufactured curves or medical algorithms were
+added. Plan A/B are geometric research comparisons, not predicted clinical benefit.

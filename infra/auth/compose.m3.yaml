@@ -4,7 +4,7 @@ services:
     image: cine-auth-gateway:m3
     env_file: [./secrets/proxy.env]
     environment:
-      PRACTICE_ARCHIVE: ${PRACTICE_ARCHIVE:-false}
+      PRACTICE_ARCHIVE: ${PRACTICE_ARCHIVE:-true}
     networks: [clinical_backend]
     volumes:
       - ./secrets/gateway-assertion-private.pem:/run/cine/assertion.pem:ro
@@ -19,7 +19,7 @@ services:
     command: [python, -m, apps.auth_gateway.tests.synthetic_upstream]
     environment:
       SYNTHETIC_ENVIRONMENT: development
-      PRACTICE_ARCHIVE: ${PRACTICE_ARCHIVE:-false}
+      PRACTICE_ARCHIVE: ${PRACTICE_ARCHIVE:-true}
       SYNTHETIC_ASSERTION_PUBLIC_KEY: /run/cine/assertion-public.json
       SYNTHETIC_STATE_FILE: /synthetic-state/trust.sqlite3
       SYNTHETIC_FIXTURE_DIRECTORY: /frozen/fixtures/oracle_spline_single

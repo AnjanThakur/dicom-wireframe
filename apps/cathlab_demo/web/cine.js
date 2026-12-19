@@ -14,7 +14,8 @@ import { attachAnnotationPointer } from './annotation-pointer.mjs';
 import { atArc, createLinkedSelection, fractionArc, fromImage, vesselSamples } from './linked-selection.mjs';
 import { attachImageHandles, attachIntervalHandles } from './interval-interaction.mjs';
 import { paintInterval, paintPracticeInterval, paintPracticeWidening } from './interval-overlay.mjs';
-import { displayMeasurement, workflowStages } from './workstation.mjs';
+import { acquisitionPassed, displayMeasurement, workflowStages } from './workstation.mjs';
+import { createPatientWorkspace } from './patient-workspace.mjs';
 import { createAcquisitionGallery } from './acquisition-gallery.mjs';
 import { createCompanionChart } from './companion-chart.mjs';
 import { attachViewportLayout } from './viewport-layout.mjs';
@@ -33,7 +34,7 @@ const chart = $("cine-chart");
 const mainTracePlotStart = 0.60;
 const tabs = [...document.querySelectorAll("[data-view]")];
 const practiceCase = {
-  case_id: "trace-practice", label: "Practice angiogram", archived: false,
+  case_id: "trace-practice", label: "Practice study", archived: false,
   derived_status: "Synthetic practice", analysis_version: 1,
   series: [{ series_id: "Practice frame", n_frames: 1, quality_metrics_display: "High-contrast synthetic frame" }],
 };
@@ -247,7 +248,7 @@ const active = type => currentJobs().some(job => job.type === type && !terminal.
 const dicomPractice = () => state.case?.case_id === importedCaseId || savedPracticeSeries(state.series);
 const practice = () => state.trainingCine || state.case?.case_id === practiceCase.case_id || dicomPractice();
 const trainingAcquisition = series => Boolean(state.config.practice_archive && series?.synthetic_training);
-const caseLabel = study => study?.series?.some(trainingAcquisition) ? "Synthetic training cine" : study?.label;
+const caseLabel = study => study?.series?.some(trainingAcquisition) ? "Synthetic training study" : study?.label;
 const opensTrace = (study, series) => trainingAcquisition(series) || savedPracticeSeries(series)
   || [practiceCase.case_id, importedCaseId].includes(study?.case_id);
 const practiceImage = sampleLabel => dicomPractice()
@@ -258,6 +259,7 @@ const artifactReview = () => state.config.read_only && !practice();
 const practiceMeasured = () => practice() && Boolean(state.practiceProfile) && !tracing();
 const practicePlanning = () => practiceMeasured() && (state.planOpen || fixedPractice());
 const checked = () => practice() || ["passed", "passed_with_warnings", "failed"].includes(state.series?.precheck_status);
+const analysisCleared = () => !authentication.enabled || acquisitionPassed(state.series);
 const writable = () => (!state.config.read_only || practice() && practiceAllowed())
   && !disposed && Boolean(state.case) && !state.case.archived && !state.busy && !state.practiceLoading;
 const hasTrace = () => Boolean(annotations.accepted || state.extraction || latest("stage_a")
@@ -280,6 +282,19 @@ const authentication = createAuthentication({
   },
 });
 const request = createApiClient(session, authenticationRequired, fetch, authentication);
+const patients = createPatientWorkspace({ request, authentication, studies: () => visibleCases,
+  changed: () => {
+    if (disposed) return;
+    directoryPage = 0;
+    renderDashboard();
+    if (!$("operator-cases").hidden) renderDirectory();
+    if (directoryReady) void caseList(0).catch(error => { if (!(error instanceof StaleOperation) && !disposed) void recover(error); });
+  },
+});
+$("display-options-body").append($("practice-overlay-key"));
+$("analysis-info-body").append($("research-metrics"), $("practice-physiology"), document.querySelector(".scenario-note"));
+$("display-options-body").append($("simulation-field"));
+$("boundary-details").append($("stent-interval-actions"), $("practice-width-reference"));
 authentication.setRequest(request);
 $('sign-in').addEventListener('click', () => authentication.signIn());
 $('auth-reload').addEventListener('click', () => location.reload());
@@ -369,7 +384,7 @@ function navPage() {
     view: screen === "workspace" ? state.view : undefined,
     planning: screen === "workspace" && state.planOpen,
     stage: screen === "workspace" ? presentationStage : null,
-    offset: caseOffset, directoryPage, filter: $("case-filter").value, order: $("case-order").value,
+    offset: caseOffset, directoryPage,
     importId: caseId === importedCaseId ? practiceImport?.navigationId : undefined };
 }
 
@@ -434,8 +449,6 @@ function resetNavigation() {
 }
 
 async function reopenNavigationEntry(page) {
-  $("case-filter").value = page.filter;
-  $("case-order").value = page.order;
   showEntry(page.screen);
   if (page.caseId && !entryStudy(page.caseId) && page.caseId !== importedCaseId)
     await caseList(page.offset);
@@ -576,6 +589,7 @@ function clearAuthenticatedWorkspace() {
   renderLibraryPreview(null);
   disposed = true;
   practiceArchive?.dispose();
+  patients.dispose();
   request.dispose();
   session.dispose();
   viewerEvents.abort();
@@ -769,10 +783,13 @@ async function act(operation, target, action) {
 async function caseList(offset = 0) {
   const authContext = authentication.capture();
   const sequence = ++listSequence;
-  const current = () => !disposed && authentication.owns(authContext) && sequence === listSequence;
+  const patientId = patients.selection;
+  const current = () => !disposed && authentication.owns(authContext) && sequence === listSequence && patientId === patients.selection;
   let list;
   try {
-    list = await request(`/cases?limit=${casePageSize}&include_archived=${$("include-archived").checked}&offset=${offset}`);
+    list = patientId
+      ? await request(`/practice/archive/patients/${patientId}/studies?limit=${casePageSize}&offset=${offset}&include_archived=${$("include-archived").checked}`, {}, '')
+      : await request(`/cases?limit=${casePageSize}&include_archived=${$("include-archived").checked}&offset=${offset}`);
   } catch (error) {
     if (!current()) throw new StaleOperation();
     if (authentication.enabled && !directoryReady && !(error instanceof StaleOperation)) {
@@ -899,16 +916,17 @@ function studyRow(item) {
   const date = created && Number.isFinite(created.getTime()) ? entryDate.format(created) : "";
   const seriesCount = item.series?.length ?? 0;
   const detail = [item.archived && "Archived", date || "Date unavailable"].filter(Boolean).join(" · ");
-  const row = entryRow(caseLabel(item) || "Unnamed case", detail, "case", seriesCount === 1 ? "1 angiogram" : `${seriesCount} angiograms`);
+  const row = entryRow(caseLabel(item) || "Unnamed case", detail, "case", seriesCount === 1 ? "1 study" : `${seriesCount} studies`);
   row.title = item.case_id;
   row.dataset.caseId = item.case_id;
   return row;
 }
 
 function directoryStatus() {
-  if (directoryError) return "Cases could not be loaded.";
-  if (!directoryReady) return "Loading cases…";
-  return visibleCases.length ? "" : "No cases available.";
+  if (directoryError) return "Studies could not be loaded.";
+  if (!directoryReady) return "Loading studies…";
+  return (document.body.dataset.entry === "cases" ? patients.filter(visibleCases) : visibleCases).length ? ""
+    : patients.hasSelection ? "No studies linked to this patient in the loaded group." : "No studies available.";
 }
 
 function renderDashboard() {
@@ -961,17 +979,11 @@ function selectEntryCase(id, showPreview = false) {
 }
 
 function matchingCases() {
-  const words = $("case-filter").value.trim().toLocaleLowerCase().split(/\s+/);
-  const sort = $("case-order").value;
-  return visibleCases.filter(item => {
-    const searchable = [caseLabel(item), item.case_id].filter(Boolean).join(" ").toLocaleLowerCase();
-    return words.every(word => searchable.includes(word));
-  }).sort(sort === "name" ? (a, b) => (a.label || "").localeCompare(b.label || "") : compareCaseDates);
+  return patients.filter(visibleCases).toSorted(compareCaseDates);
 }
 
 function renderDirectory() {
   const matches = matchingCases();
-  const filter = $("case-filter").value.trim();
   const pageCount = Math.max(1, Math.ceil(matches.length / caseRows));
   directoryPage = Math.min(directoryPage, pageCount - 1);
   const start = directoryPage * caseRows;
@@ -981,19 +993,18 @@ function renderDirectory() {
     button.addEventListener("click", () => navigateEntryCase(item.case_id));
     return button;
   }));
-  $("case-directory-status").textContent = filter && directoryReady
-    ? (matches.length ? "" : "No matches among the loaded cases.") : directoryStatus();
-  $("case-list-count").textContent = directoryReady ? `${caseTotal} available` : "";
+  $("case-directory-status").textContent = directoryStatus();
+  $("case-list-count").textContent = directoryReady
+    ? patients.hasSelection ? `${matches.length} linked in this group` : `${caseTotal} available` : "";
   $("case-directory-retry").hidden = !directoryError;
   const remotePages = caseTotal > casePageSize;
   $("case-page-controls").hidden = !directoryReady || (!remotePages && pageCount === 1);
-  $("case-page-position").textContent = filter
-    ? (remotePages ? `${matches.length} matches in this group` : `${matches.length} matches`)
-    : matches.length ? `${caseOffset + start + 1}–${caseOffset + start + visible.length} of ${caseTotal}` : "";
+  $("case-page-position").textContent = matches.length
+    ? `${caseOffset + start + 1}–${caseOffset + start + visible.length} of ${caseTotal}` : "";
   $("case-page-previous").disabled = caseOffset === 0 && directoryPage === 0;
   $("case-page-next").disabled = caseOffset + casePageSize >= caseTotal && directoryPage + 1 >= pageCount;
   if (visible.some(item => item.case_id === entryCaseId)) selectEntryCase(entryCaseId, true);
-  else if (!filter && entryCaseId === importedCaseId && practiceImport) selectEntryCase(importedCaseId, true);
+  else if (entryCaseId === importedCaseId && practiceImport) selectEntryCase(importedCaseId, true);
   else selectEntryCase(visible[0]?.case_id ?? null, true);
 }
 
@@ -1021,8 +1032,13 @@ $("preview-play").addEventListener("click", () => {
 $("preview-speed").addEventListener("change", () => previewPlayback.setSpeed(Number($("preview-speed").value)));
 
 function allowPreviewOpen(ready) {
-  $("entry-open-angiogram").disabled = !ready;
-  if (document.body.dataset.entry) $("demo-analyze").disabled = !ready;
+  const acquisition = entryAcquisition()?.series;
+  const passed = !authentication.enabled || acquisitionPassed(acquisition);
+  $("entry-open-angiogram").disabled = !ready || !passed;
+  if (document.body.dataset.entry) $("demo-analyze").disabled = !ready || !passed;
+  $("entry-analysis-gate").textContent = !acquisition ? ""
+    : passed ? "Acquisition check passed" : "Analysis requires a backend acquisition check marked Passed. You can continue viewing frames.";
+  $("entry-analysis-gate").dataset.passed = String(passed);
 }
 
 function clearEntryPreview() {
@@ -1070,8 +1086,8 @@ function renderAngiograms() {
   const saveTo = practiceUploadCase();
   $("practice-upload-context").textContent = saveTo
     ? `Save a de-identified DICOM to ${caseLabel(saveTo)}.`
-    : state.config.practice_archive ? "Select a case to save uploads. Otherwise, a de-identified file opens for temporary practice."
-      : "Choose a de-identified DICOM for practice.";
+    : state.config.practice_archive ? "Select a study to save uploads. Otherwise, the file opens temporarily."
+      : "Choose a de-identified DICOM.";
   for (const button of document.querySelectorAll("#case-directory button, #dashboard-case-list button")) {
     button.setAttribute("aria-pressed", String(button.dataset.caseId === entryCaseId));
   }
@@ -1079,7 +1095,7 @@ function renderAngiograms() {
     ? caseLabel(selected) + (selected.archived ? " · Archived" : "") : "";
   $("case-angiograms-label").hidden = !selected;
   const active = selected?.series.find(item => item.series_id === entrySeriesId);
-  $("entry-open-angiogram").textContent = opensTrace(selected, active) ? "Analyze selected frame" : "Open angiogram";
+  $("entry-open-angiogram").textContent = opensTrace(selected, active) ? "Analyze selected study" : "Analyze selected study";
   $("manage-selected-case").disabled = !canManageCase(selected);
   if (selected?.archived) allowPreviewOpen(false);
   else if (readyPreview && !openingCase && !previewPlayback.playing && readyPreview.caseId === selected?.case_id
@@ -1094,7 +1110,7 @@ function renderAngiograms() {
   $("series-page-position").textContent = `${seriesPage + 1} / ${pageCount}`;
   if (!series.some(item => item.series_id === entrySeriesId && item.n_frames > 0)) {
     clearEntryPreview();
-    $("entry-preview-status").textContent = !selected ? "Select a case to see its angiograms."
+    $("entry-preview-status").textContent = !selected ? "Select a study to see its angiograms."
       : series.some(item => item.n_frames > 0) ? "Select an angiogram to preview a frame."
         : "No angiogram frames are available.";
   }
@@ -1102,7 +1118,7 @@ function renderAngiograms() {
   $("case-angiograms").replaceChildren(...series.slice(start, start + seriesRows).map((item, index) => {
     const frames = item.n_frames ?? 0;
     const label = selected.case_id === practiceCase.case_id ? "Untraced sample"
-      : selected.case_id === importedCaseId ? "Imported series" : `Angiogram ${start + index + 1}`;
+      : selected.case_id === importedCaseId ? "Imported series" : `Study ${start + index + 1}`;
     const button = entryRow(label, frames === 1 ? "1 frame" : `${frames} frames`, "series");
     button.value = item.series_id;
     button.setAttribute("aria-pressed", String(item.series_id === entrySeriesId));
@@ -1132,7 +1148,7 @@ async function previewAngiogram(study, series, frame, decoded, playing = false) 
   const status = $("entry-preview-status");
   const imported = study.case_id === importedCaseId;
   const saved = savedPracticeSeries(series);
-  $("entry-open-angiogram").textContent = opensTrace(study, series) ? "Analyze selected frame" : "Open angiogram";
+  $("entry-open-angiogram").textContent = opensTrace(study, series) ? "Analyze selected study" : "Analyze selected study";
   allowPreviewOpen(false);
   for (const button of $("case-angiograms").querySelectorAll("button")) {
     button.setAttribute("aria-pressed", String(button.value === entrySeriesId));
@@ -1245,7 +1261,7 @@ function showCaseForm(form, recordHistory = true) {
   $("manage-selected-case").setAttribute("aria-expanded", String(form === "manage"));
   if (form === "manage") {
     $("manage-case-label").value = selected.label;
-    $("toggle-case-archive").textContent = selected.archived ? "Restore case" : "Archive case";
+    $("toggle-case-archive").textContent = selected.archived ? "Restore study" : "Archive study";
   }
   if (recordHistory) {
     $("practice-case-status").textContent = "";
@@ -1270,7 +1286,7 @@ async function manageCase(action, label) {
   const current = () => !disposed && authentication.owns(authContext);
   managing = true;
   for (const id of ["save-case-name", "toggle-case-archive"]) $(id).disabled = true;
-  $("practice-case-status").textContent = "Saving case…";
+  $("practice-case-status").textContent = "Saving study…";
   try {
     const updated = await request(`/practice/archive/${encodeURIComponent(selected.case_id)}/manage`,
       json({ action, label }), "");
@@ -1282,12 +1298,12 @@ async function manageCase(action, label) {
     }
     await caseList(caseOffset);
     if (current()) $("practice-case-status").textContent = {
-      rename: "Case name saved.", archive: "Case archived. Show archived cases to restore it.", restore: "Case restored.",
+      rename: "Study name saved.", archive: "Study archived. Show archived studies to restore it.", restore: "Study restored.",
     }[action];
   } catch (error) {
     if (current()) {
       if (error.status === 401) authenticationRequired(error);
-      else $("practice-case-status").textContent = error.payload?.message || "Could not confirm the change. Reload the case list before retrying.";
+      else $("practice-case-status").textContent = error.payload?.message || "Could not confirm the change. Reload the study list before retrying.";
     }
   } finally {
     managing = false;
@@ -1323,14 +1339,14 @@ async function saveDicom(target, file) {
   const current = () => !disposed && authentication.owns(authContext);
   savingDicom = true;
   $("browse-practice-files").disabled = true;
-  setImportStatus(`Saving angiogram to ${caseLabel(target)}…`);
+  setImportStatus(`Saving study to ${caseLabel(target)}…`);
   try {
     const form = new FormData();
     form.append("file", file, "angiogram.dcm");
     const saved = await request(`/cases/${encodeURIComponent(target.case_id)}/series`, { method: "POST", body: form });
     if (!current()) return;
     if (saved.case_id !== target.case_id || !savedPracticeSeries(saved) || !saved.n_frames)
-      throw new Error("The saved angiogram response could not be verified.");
+      throw new Error("The saved study response could not be verified.");
     const latest = visibleCases.find(item => item.case_id === target.case_id);
     if (latest && !latest.series.some(item => item.series_id === saved.series_id)) latest.series.push(saved);
     renderDashboard();
@@ -1342,7 +1358,7 @@ async function saveDicom(target, file) {
       void previewAngiogram(latest, saved, 0);
       visitNavigation();
     }
-    setImportStatus(`Angiogram saved to ${caseLabel(target)}.`);
+    setImportStatus(`Study saved to ${caseLabel(target)}.`);
   } catch (error) {
     if (current()) setImportStatus(error.payload?.message || "Could not confirm the upload. Reopen Cases to check before retrying.");
   } finally {
@@ -1359,12 +1375,13 @@ $("practice-new-case").addEventListener("submit", async event => {
   const authContext = authentication.capture();
   const current = () => !disposed && authentication.owns(authContext);
   button.disabled = true;
-  $("practice-case-status").textContent = "Creating case…";
+  $("practice-case-status").textContent = "Creating study…";
   try {
     const record = await request("/cases", json({ label }));
     if (!current()) return;
+    const linkConfirmed = await patients.linkCreated(record.case_id);
+    if (!current()) return;
     $("practice-case-label").value = "";
-    $("case-filter").value = "";
     if (document.body.dataset.entry === "cases") showCaseForm("");
     await caseList(0);
     if (!current()) return;
@@ -1375,12 +1392,14 @@ $("practice-new-case").addEventListener("submit", async event => {
       navigateEntryCase(record.case_id);
       renderDirectory();
     }
-    $("practice-case-status").textContent = canSelect
-      ? "Case created. Use Browse Files to add an angiogram."
-      : "Case created. Select it in Cases before adding an angiogram.";
+    $("practice-case-status").textContent = !linkConfirmed
+      ? "Study created. Patient link could not be confirmed. Choose All patients to find it, then use Manage patient."
+      : canSelect
+      ? "Study created. Use Browse Files to add a DICOM."
+      : "Study created. Select it in Studies before adding a DICOM.";
   } catch (error) {
     if (current()) $("practice-case-status").textContent = error.payload?.message
-      || "Could not confirm case creation. Check the case list before retrying.";
+      || "Could not confirm study creation. Check the study list before retrying.";
   } finally {
     if (current()) button.disabled = false;
   }
@@ -1411,7 +1430,6 @@ $("practice-dicom-file").addEventListener("change", async event => {
     imported.reportId = crypto.randomUUID();
     practiceImport = imported;
     $("practice-import-current").hidden = false;
-    $("case-filter").value = "";
     clearEntryPreview();
     selectEntryCase(importedCaseId);
     void previewAngiogram(imported.record, series, 0, image);
@@ -1461,7 +1479,7 @@ $("entry-preview-frame").addEventListener("change", event => {
 });
 $("entry-open-angiogram").addEventListener("click", async () => {
   const choice = entryAcquisition();
-  if (!choice || choice.study.archived) return;
+  if (!choice || choice.study.archived || authentication.enabled && !acquisitionPassed(choice.series)) return;
   const frame = Number($("entry-preview-frame").value) - 1;
   if (!readyPreview || readyPreview.frame !== frame || readyPreview.caseId !== choice.study.case_id
       || readyPreview.seriesId !== choice.series.series_id) return;
@@ -1479,10 +1497,11 @@ $("entry-open-angiogram").addEventListener("click", async () => {
 });
 
 $("nav-cases").addEventListener("click", () => showEntry("cases"));
-$("nav-dashboard").addEventListener("click", () => showEntry("dashboard"));
+$("nav-dashboard").addEventListener("click", () => { patients.clearSelection(); showEntry("dashboard"); });
 $("demo-import").addEventListener("click", () => {
   showEntry("cases");
-  $("case-filter").focus();
+  $("operator-cases-title").focus();
+  void patients.load();
 });
 $("demo-analyze").addEventListener("click", () => {
   if (state.case && !document.body.dataset.entry) {
@@ -1500,9 +1519,6 @@ $("dashboard-shortcuts").addEventListener("click", () => $("viewer-shortcuts").s
 $("dashboard-resume").addEventListener("click", () => {
   if (recentReview) void openCase(recentReview.caseId, recentReview.seriesId, recentReview.frame, null, false, recentReview.reviewOnly).catch(error => recover(error));
 });
-for (const [id, event] of [["case-filter", "input"], ["case-order", "change"]]) {
-  $(id).addEventListener(event, () => { directoryPage = 0; renderDirectory(); });
-}
 $("series-page-previous").addEventListener("click", () => { seriesPage--; renderAngiograms(); });
 $("series-page-next").addEventListener("click", () => { seriesPage++; renderAngiograms(); });
 $("open-review-details").addEventListener("click", () => {
@@ -1746,7 +1762,7 @@ async function openCase(id, seriesId, frame, preview, replay = false, reviewOnly
   if (seriesId && !acquisition?.n_frames) {
     await caseList(caseOffset);
     session.assert(context);
-    message("This angiogram is no longer available. Choose another angiogram.", true);
+    message("This study is no longer available. Choose another study.", true);
     return;
   }
   const epoch = state.epoch;
@@ -1788,7 +1804,7 @@ async function openCase(id, seriesId, frame, preview, replay = false, reviewOnly
   }
   history.replaceState({}, "", url);
   void loadPlotly().catch(() => {});
-  const openingNotice = acquisition ? "Opening angiogram…" : "Opening case…";
+  const openingNotice = acquisition ? "Opening study…" : "Opening study…";
   if (authentication.enabled) message(openingNotice);
   try {
     await refresh(epoch, !usePreviewFrame);
@@ -2085,6 +2101,7 @@ function watch(job) { poller.watch(job, session.capture()); }
 
 async function startJob(path, body) {
   const context = session.capture();
+  if (['stage_a', 'stage_b'].includes(body.type) && !analysisCleared()) return null;
   if (!context.caseId || !context.seriesId || context.archived || unknownActive() || hashgateFailed() || isHardStop(latest("stage_a"))) return null;
   const type = body.type || (path.endsWith('/precheck') ? 'precheck' : 'stage_v');
   if (type !== 'stage_v' && active(type)) return latest(type);
@@ -2422,7 +2439,7 @@ function jobRow(job) {
   row.className = "job";
   row.dataset.status = job.status;
   const caption = document.createElement("span");
-  caption.textContent = `${(jobBound(job) || job.type === "precheck" && session.associated(job)) ? titles[job.type] : "Case job (acquisition unverified)"} · ${jobStatus(job)}`;
+  caption.textContent = `${(jobBound(job) || job.type === "precheck" && session.associated(job)) ? titles[job.type] : "Study job (acquisition unverified)"} · ${jobStatus(job)}`;
   row.append(caption);
   const indeterminate = job.status === "Complete" && job.outcome?.status === "indeterminate";
   if (indeterminate) row.dataset.outcome = "indeterminate";
@@ -2490,7 +2507,7 @@ function render() {
   $("analysis-version").textContent = `Analysis version ${record.analysis_version}`;
   $("archive").hidden = record.archived || practicing;
   $("archive").disabled = !writable() || practicing;
-  $("series").replaceChildren(...record.series.map((s, i) => new Option(artifactReview() ? `Angiogram ${i + 1}` : s.series_id, s.series_id)));
+  $("series").replaceChildren(...record.series.map((s, i) => new Option(artifactReview() ? `Study ${i + 1}` : s.series_id, s.series_id)));
   $("series").value = series?.series_id || "";
   $("series").disabled = !record.series.length;
   $("acquisition-panel").hidden = practicing;
@@ -2516,15 +2533,17 @@ function render() {
     || running || isHardStop(a) || record.archived;
   $("run-analysis").hidden = !extraction || Boolean(results) || tracing() || running
     || b?.status === "Complete" || record.archived;
-  $("run-extraction").disabled = conflicts.has("run-extraction") || unknownActive() || !writable() || !state.compute || !series || !selectionReady
+  $("run-extraction").disabled = !analysisCleared() || conflicts.has("run-extraction") || unknownActive() || !writable() || !state.compute || !series || !selectionReady
     || Boolean(extraction) || active("stage_a") || active("stage_b") || isHardStop(a) || hashgateFailed();
-  $("run-analysis").disabled = conflicts.has("run-analysis") || unknownActive() || !chainKnown() || !writable() || !state.compute || !extraction || active("stage_b")
+  $("run-analysis").disabled = !analysisCleared() || conflicts.has("run-analysis") || unknownActive() || !chainKnown() || !writable() || !state.compute || !extraction || active("stage_b")
     || b?.status === "Complete" || isHardStop(a) || hashgateFailed();
   $("recheck-analysis").hidden = !analysisOrderingConflict || tracing() || record.archived;
   $("recheck-analysis").disabled = !writable() || !state.compute;
   const indeterminate = b?.status === "Complete" && b.outcome?.status === "indeterminate";
   $("new-analysis").hidden = !indeterminate || tracing() || record.archived || running;
   $("new-analysis").disabled = !writable() || hashgateFailed();
+  $("workspace-analysis-gate").hidden = analysisCleared();
+  $("workspace-analysis-gate").textContent = "Analysis is unavailable until this acquisition has an explicit Passed result from the backend.";
   $("result-title").textContent = practicing ? "Vessel width" : state.config.read_only ? "Measurements" : "Results";
   $("practice-chart-empty").hidden = true;
   $("practice-inline-help").textContent = practiceMeasured()
@@ -2543,9 +2562,9 @@ function render() {
   $("plot-empty").textContent = practicing ? "Width will be measured only between your first and last points."
     : artifactReview() ? "Review the supplied diameter or contrast profile. Analysis submission is unavailable in this demo."
     : unknownActive() ? "An existing job has no verified acquisition association. Waiting for its final status."
-    : !series ? "Upload an angiogram to see results."
+    : !series ? "Upload a study to see results."
     : !checked() ? "Check the image before tracing."
-    : tracing() ? "Mark and confirm the vessel on the angiogram."
+    : tracing() ? "Mark and confirm the vessel on the study."
     : isHardStop(a) ? "Edit the trace or choose another image."
     : b?.outcome?.status === "indeterminate" ? "No usable result is available."
     : "Review the trace, then select Analyze.";
@@ -2615,7 +2634,7 @@ function renderPracticePhysiology() {
 
 $("practice-physiology-demo").addEventListener("change", renderPracticePhysiology);
 $("review-demo-landing").addEventListener("click", () => {
-  if (!$("review-demo-landing").disabled) $("proximal").focus({ preventScroll: true });
+  if (!$("review-demo-landing").disabled) document.querySelector('[data-image-handle="start"]')?.focus({ preventScroll: true });
 });
 
 function renderWorkstation() {
@@ -2642,7 +2661,7 @@ function renderWorkstation() {
   const fallback = tracing() ? 'trace' : state.planOpen ? 'planning'
     : eligible() || active('stage_b') ? 'physiology' : state.extraction || state.practiceProfile ? 'extraction' : 'case';
   const currentStage = stages.find(stage => stage.id === presentationStage)?.available ? presentationStage : fallback;
-  const stageLabels = { case: 'Case / acquisition', trace: 'Trace', extraction: practice() ? 'Measured width' : 'Extraction', physiology: 'Physiology', planning: 'Planning', review: 'Review / export' };
+  const stageLabels = { case: 'Study / acquisition', trace: 'Trace', extraction: practice() ? 'Measured width' : 'Extraction', physiology: 'Physiology', planning: 'Planning', review: 'Review / export' };
   let visibleStep = 0;
   for (const stage of stages) {
     const button = $("stage-" + stage.id);
@@ -2659,7 +2678,7 @@ function renderWorkstation() {
   const help = tracing() ? $("trace-guide").textContent
     : practicePlanning() ? 'Drag P and D on the width chart or move the sliders to place the practice stent.'
     : state.planOpen ? 'Edit proposed P/D boundaries. Release to evaluate; simulations retain their submitted interval.'
-    : practice() ? 'Review the measured width, edit your trace or open Plan stent.'
+    : practice() ? 'Review the measured width, edit your trace or open Choose stent.'
     : !$("plot-empty").hidden && !$("result-action").hidden ? $("plot-empty").textContent : 'Inspect the reference image or a vessel profile. Review and export are available for the current analysis.';
   if ($("workflow-help").textContent !== help) $("workflow-help").textContent = help;
   if (practice()) gallery.clear();
@@ -2957,7 +2976,7 @@ function renderPracticeLanding() {
   $("stent-panel").hidden = fixed && !open;
   if (!open) $("interval-caption").textContent = "";
   $("plan-stent").setAttribute("aria-expanded", String(open));
-  $("plan-stent").textContent = open ? "Hide stent plan" : "Plan stent";
+  $("plan-stent").textContent = open ? "Hide stent controls" : "Choose stent";
   $("interval-overlay-label").hidden = fixed || !practiceMeasured() || !(open || selected);
   $("interval-overlay-label").textContent = [
     open && "Drag P/D on the image or graph",
@@ -3041,9 +3060,9 @@ function renderLanding() {
   $("clinical-stent-size").hidden = practicing;
   $("practice-stent-size").hidden = $("practice-simulation-note").hidden = $("practice-spans").hidden = !practicing;
   $("practice-width-reference").hidden = !practicing;
-  $("landing-title").textContent = !practicing ? "Landing / simulation"
-    : measuredPracticePaths.size > 1 ? "Stent plan · " + activePracticePath().short : "Practice stent plan";
-  $("simulate").textContent = practicing ? "Simulate width" : "Simulate";
+  $("landing-title").textContent = practicing && measuredPracticePaths.size > 1
+    ? "Stent placement · " + activePracticePath().short : "Stent placement";
+  $("simulate").textContent = "Place virtually";
   if (practicing) return renderPracticeLanding();
   $("practice-plan-empty").hidden = $("practice-inline-help").hidden = true;
   $("stent-panel").hidden = false;
@@ -3052,7 +3071,7 @@ function renderLanding() {
   const allowed = landingAvailable() && state.planOpen && !tracing();
   $("stent-card").hidden = !allowed;
   $("plan-stent").setAttribute("aria-expanded", String(allowed));
-  $("plan-stent").textContent = allowed ? "Hide stent plan" : "Plan stent";
+  $("plan-stent").textContent = allowed ? "Hide stent controls" : "Choose stent";
   $("interval-overlay-label").hidden = tracing() || !landingAvailable() && !state.simulatedId;
   $("interval-overlay-label").textContent = [allowed ? "Proposed landing interval · orange P/D endpoints"
     : !state.simulatedId && landingAvailable() ? intervalStatus === "Initial interval · supplied baseline"
@@ -3279,7 +3298,7 @@ async function renderPlot() {
     $("plot-note").title = note;
     $("plot-note").hidden = !note;
     $("review-chart-empty").hidden = !artifactReview() || Boolean(data.length) || Boolean(note);
-    $("review-chart-empty").textContent = "No measurements are available for this angiogram.";
+    $("review-chart-empty").textContent = "No measurements are available for this study.";
     if (!data.length) { chart.hidden = true; return; }
     const plotly = await loadPlotly();
     session.assert(context);
@@ -3493,7 +3512,7 @@ function practiceImageHandle(key) {
   if (!b || arc !== profile.distance[i] && !a) return null;
   const t = a ? (arc - profile.distance[i - 1]) / (profile.distance[i] - profile.distance[i - 1]) : 1;
   const point = t === 1 ? b : { x_px: a.x_px + t * (b.x_px - a.x_px), y_px: a.y_px + t * (b.y_px - a.y_px) };
-  const label = (key === "start" ? "Proximal" : "Distal") + " boundary on angiogram";
+  const label = (key === "start" ? "Proximal" : "Distal") + " boundary on study";
   return { owner: plan.active, key, point, label, previous: { ...plan.interval } };
 }
 
@@ -3732,7 +3751,7 @@ function renderAnnotations() {
   $("reset-points").disabled = !marking || !points.length;
   $("delete-seed").disabled = !marking || !selected;
   $("selected-seed").disabled = !marking || !points.length;
-  $("confirm-seeds").disabled = conflicts.has("confirm-seeds") || !marking || count < 6 || Boolean(model?.paths.slice(1).some(path => path.points.length < 2)) || draft?.frame !== state.frame;
+  $("confirm-seeds").disabled = !analysisCleared() || conflicts.has("confirm-seeds") || !marking || count < 6 || Boolean(model?.paths.slice(1).some(path => path.points.length < 2)) || draft?.frame !== state.frame;
   $("confirm-seeds").textContent = practice() ? "Analyze" : "Confirm trace";
   $("practice-suggest-trace").hidden = !practice();
   const anchors = drawing?.path.length ?? 0;
@@ -4187,12 +4206,36 @@ $("practice-show-widening").addEventListener("change", () => {
   drawFrame(shownImage);
   savePracticeWorkspace();
 });
+let comparisonSelection = null;
 $("open-image-comparison").addEventListener("click", async () => {
   const simulation = state.practicePlan?.selected;
   if (!practiceMeasured() || !simulation || !shownImage || editingWalls || state.shownFrame !== state.frame) return;
   rememberNavigation();
   const route = activePracticePath();
   const profile = route.profile;
+  const key = `${state.epoch}/${state.frame}/${route.id}/${simulation.id}`;
+  const available = route.plan.simulations.filter(item => !item.unavailable);
+  if (comparisonSelection?.key !== key) comparisonSelection = { key, a: '', b: String(simulation.id) };
+  for (const side of ['a', 'b']) {
+    const picker = $('comparison-plan-' + side);
+    picker.replaceChildren(new Option('Measured baseline', ''), ...available.map(item =>
+      new Option('Simulated · Plan ' + item.id, String(item.id))));
+    if (!available.some(item => String(item.id) === comparisonSelection[side])) comparisonSelection[side] = '';
+    picker.value = comparisonSelection[side];
+    picker.onchange = () => {
+      comparisonSelection[side] = picker.value;
+      $('open-image-comparison').click();
+    };
+  }
+  const planA = available.find(item => String(item.id) === comparisonSelection.a);
+  const planB = available.find(item => String(item.id) === comparisonSelection.b);
+  const widthsA = planA?.widths ?? profile.widths, widthsB = planB?.widths ?? profile.widths;
+  const planLabel = (name, plan) => name + (plan ? ' · Simulated ' + plan.id : ' · Measured');
+  $('comparison-plan-a-title').textContent = planLabel('Plan A', planA);
+  $('comparison-plan-b-title').textContent = planLabel('Plan B', planB);
+  const widthKeys = document.querySelectorAll('.comparison-width-key span');
+  widthKeys[0].textContent = planLabel('Plan A', planA);
+  widthKeys[1].textContent = planLabel('Plan B', planB);
   const dialog = $("image-comparison");
   const plot = $("comparison-chart");
   const pane = $("practice-inline-comparison");
@@ -4211,10 +4254,9 @@ $("open-image-comparison").addEventListener("click", async () => {
     }
     const measured = drawReference($("comparison-measured"), image);
     const simulated = drawReference($("comparison-simulated"), image);
-    paintPracticeWidening(simulated, profile, simulation);
-    for (const { interval } of simulation.spans) {
-      paintPracticeInterval(measured, profile, interval, false);
-      paintPracticeInterval(simulated, profile, interval, true);
+    for (const [context, plan] of [[measured, planA], [simulated, planB]]) {
+      if (plan) paintPracticeWidening(context, profile, plan);
+      for (const { interval } of plan?.spans ?? []) paintPracticeInterval(context, profile, interval, true);
     }
     for (const context of [measured, simulated]) {
       paintPracticeTrace(context, profile);
@@ -4229,18 +4271,18 @@ $("open-image-comparison").addEventListener("click", async () => {
     }
   };
   $("comparison-zoom").onchange = drawComparison;
-  const inPlan = index => simulation.spans.some(({ interval }) =>
+  const inPlan = index => [...(planA?.spans ?? []), ...(planB?.spans ?? [])].some(({ interval }) =>
     profile.distance[index] >= interval.start && profile.distance[index] <= interval.end);
   const showPoint = index => {
     if (!current() || !Number.isInteger(index) || !Number.isFinite(profile.distance[index])) return;
     focusIndex = index;
-    const before = profile.widths[index], after = simulation.widths[index];
+    const before = widthsA[index], after = widthsB[index];
     const summary = $("comparison-summary");
     if (Number.isFinite(before) && Number.isFinite(after)) {
       summary.replaceChildren(...[
-        [profile.tracked[index] ? "Tracked · uncertain" : "Measured width", measure(before, "px") + " px"],
-        ["Simulated width", inPlan(index) ? measure(after, "px") + " px" : "Outside span"],
-        ["Width gain", inPlan(index) ? measure(after - before, "px") + " px added" : "Outside span"],
+        [planLabel('Plan A', planA), measure(before, "px") + " px"],
+        [planLabel('Plan B', planB), measure(after, "px") + " px"],
+        ["B − A width", measure(after - before, "px") + " px"],
         ["Along the trace", `${measure(profile.distance[index], "px")} px`],
       ].map(([label, value]) => {
         const metric = document.createElement("div");
@@ -4271,21 +4313,22 @@ $("open-image-comparison").addEventListener("click", async () => {
   const summary = simulation.spans.map(span => span.interval.start.toFixed(1) + "–" + span.interval.end.toFixed(1)
     + " px → " + span.target.toFixed(1) + " px");
   const focused = simulation.spans.findIndex(span => span.id === route.plan.active.id);
-  $("comparison-settings").textContent = "Simulation " + simulation.id + " · "
-    + (summary.length === 1 ? summary[0] : "Span " + (focused + 1) + "/" + summary.length + " · " + summary[focused])
-    + " · Research only";
+  $("comparison-settings").textContent = "Same study · Frame " + (state.frame + 1) + " · Simulated comparison";
   $("comparison-settings").title = summary.join(" / ");
   $("comparison-zoom").value = "1";
   if (inline) {
+    playback.pause();
+    document.body.setAttribute('data-comparing', '');
+    $('viewer-pane').append(document.querySelector('.comparison-images'));
     $("comparison-title").textContent = measuredPracticePaths.size > 1 ? route.short + " stent comparison" : "Stent comparison";
     pane.hidden = false;
     renderDemoSteps();
     visitNavigation();
   } else if (!dialog.open) dialog.showModal();
   showPoint(widestChange);
-  const comparedWidths = simulation.widths.map((width, index) => inPlan(index) ? width : null);
-  const widthGain = comparedWidths.map((width, index) => Number.isFinite(width) && Number.isFinite(profile.widths[index])
-    ? width - profile.widths[index] : null);
+  const comparedWidths = widthsB.map((width, index) => inPlan(index) ? width : null);
+  const widthGain = comparedWidths.map((width, index) => Number.isFinite(width) && Number.isFinite(widthsA[index])
+    ? width - widthsA[index] : null);
   const curve = (name, y, color, dash) => ({
     name, x: profile.distance, y, type: "scatter", mode: "lines", line: { color, dash, width: 2 },
     hovertemplate: "%{x:.1f} px along trace · %{y:.1f} px wide<extra>%{fullData.name}</extra>",
@@ -4307,8 +4350,8 @@ $("open-image-comparison").addEventListener("click", async () => {
     const options = { displayModeBar: false, responsive: true, displaylogo: false };
     await Promise.all([
       plotly.react(plot, [
-        curve("Measured width", profile.widths, "#83b0ff", "solid"),
-        curve("Simulated width", comparedWidths, "#5ad7b0", "dash"),
+        curve(planLabel('Plan A', planA), widthsA, "#83b0ff", planA ? "dashdot" : "solid"),
+        curve(planLabel('Plan B', planB), widthsB, "#5ad7b0", planB ? "dash" : "solid"),
       ], layout(plot, "Width (px)", true), options),
       plotly.react(gainPlot, [curve("Width gain", widthGain, "#5ad7b0", "solid")], layout(gainPlot, "Gain (px)", false), options),
     ]);
@@ -4343,6 +4386,9 @@ for (const id of ["comparison-chart", "comparison-gain-chart"]) compareResize.ob
 viewerEvents.signal.addEventListener("abort", () => compareResize.disconnect(), {once: true});
 
 function clearComparison() {
+  document.body.removeAttribute('data-comparing');
+  $('comparison-content').insertBefore(document.querySelector('.comparison-images'), $('comparison-summary'));
+  for (const side of ['a', 'b']) $('comparison-plan-' + side).onchange = null;
   $("comparison-zoom").onchange = null;
   $("comparison-settings").textContent = $("comparison-settings").title = "";
   if (disposed) return;
@@ -4457,16 +4503,17 @@ function downloadReport(blob, name) {
   setTimeout(() => { URL.revokeObjectURL(url); reportURLs.delete(url); }, 1000);
 }
 
-function researchReport() {
+function researchReport(compare = false) {
   const route = activePracticePath();
   const { profile, plan } = route;
   const selected = plan.selected;
-  const renderImage = simulation => {
+  const renderImage = (simulation, comparisonImage = false) => {
     const canvas = document.createElement("canvas");
     const context = drawReference(canvas, shownImage);
     if (simulation) paintPracticeWidening(context, profile, simulation);
     paintPracticeTrace(context, profile);
-    for (const { interval } of selected?.spans ?? []) paintPracticeInterval(context, profile, interval, Boolean(simulation));
+    const spans = comparisonImage ? simulation?.spans : selected?.spans;
+    for (const { interval } of spans ?? []) paintPracticeInterval(context, profile, interval, Boolean(simulation));
     return canvas.toDataURL("image/png");
   };
   const pathData = path => ({
@@ -4479,13 +4526,18 @@ function researchReport() {
   });
   return {
     ...pathData(route), version: measurementVersion, purpose: "Research only · geometric illustration",
-    source: practiceImage("Synthetic practice angiogram"), units: "px",
+    source: practiceImage("Synthetic practice study"), units: "px",
     caseId: state.case.case_id, acquisition: state.case.case_id === importedCaseId
       ? practiceImport.reportId : state.series.series_id, frame: state.frame + 1,
     frameCount: state.series.n_frames, activePath: route.id, vessel: route.name,
     calibration: practiceCalibration, acquisitionReview, polarity: practicePolarity,
     frameSize: profile.size, display: { brightness: viewport.display.brightness, contrast: viewport.display.contrast },
     simulation: selected, measuredImage: renderImage(null), simulatedImage: selected ? renderImage(selected) : null,
+    comparison: compare ? { views: ['a', 'b'].map(side => {
+      const simulation = plan.simulations.find(item => !item.unavailable && String(item.id) === comparisonSelection?.[side]);
+      return { label: 'Plan ' + side.toUpperCase() + (simulation ? ' · Simulated ' + simulation.id : ' · Measured'),
+        simulation: simulation ?? null, image: renderImage(simulation, true) };
+    }) } : undefined,
     paths: [...measuredPracticePaths.values()].map(pathData),
     limitations: [
       "Image-plane widths only. Widening is hypothetical. No clinical benefit or physiology is predicted.",
@@ -4517,9 +4569,11 @@ function printView(report) {
   const body = doc.body;
   add(body, "h1", "CathLab · Vessel geometry");
   add(body, "strong", report.purpose);
-  add(body, "p", `Case ${report.caseId} · Acquisition ${report.acquisition} · Frame ${report.frame} of ${report.frameCount} · ${report.vessel}`);
+  add(body, "p", `Study ${report.caseId} · Acquisition ${report.acquisition} · Frame ${report.frame} of ${report.frameCount} · ${report.vessel}`);
   const figures = add(body, "section");
-  for (const [label, image] of [["Measured contours", report.measuredImage], ["Simulated widening", report.simulatedImage]]) {
+  const displayedImages = report.comparison ? report.comparison.views.map(view => [view.label, view.image])
+    : [["Measured contours", report.measuredImage], ["Simulated widening", report.simulatedImage]];
+  for (const [label, image] of displayedImages) {
     if (!image) continue;
     const figure = add(figures, "figure");
     add(figure, "figcaption", label);
@@ -4539,9 +4593,10 @@ function printView(report) {
     const rate = Number.isFinite(review.fps) ? review.fps.toFixed(2) + " fps" : "Timing unverified";
     add(body, "p", [rate, review.intent || "Pixel origin unverified", review.angles ? "Angles recorded" : "Angles unverified"].join(" · "));
   }
-  const simulation = report.simulation;
-  if (simulation) {
-    add(body, "h2", "Simulation " + simulation.id + " · all values in pixels");
+  const displayedPlans = report.comparison ? report.comparison.views.filter(view => view.simulation)
+    : report.simulation ? [{label: 'Simulation ' + report.simulation.id, simulation: report.simulation}] : [];
+  for (const { label, simulation } of displayedPlans) {
+    add(body, "h2", label + " · all values in pixels");
     const table = add(body, "table");
     const header = add(table, "tr");
     for (const name of ["Span", "Start", "End", "Target", "Min measured", "Min simulated"]) add(header, "th", name);
@@ -4553,26 +4608,27 @@ function printView(report) {
       for (const value of [interval.start, interval.end, target, localMin(report.measuredWidths), localMin(simulation.widths)])
         add(row, "td", Number.isFinite(value) ? value.toFixed(2) : "Unavailable");
     }
-  } else add(body, "p", "Measured geometry only");
+  }
+  if (!displayedPlans.length) add(body, "p", "Measured geometry only");
   add(body, "h2", "Limitations");
   for (const warning of report.limitations) add(body, "div", warning);
   add(body, "p", `${report.version} · ${report.polarity} vessel · Measurement ${report.measurementId}`);
   return "<!doctype html>" + doc.documentElement.outerHTML;
 }
 
-function exportGeometry(printable) {
+function exportGeometry(printable, compare = false) {
   if (!practiceMeasured() || state.shownFrame !== state.frame || !shownImage || editingWalls
       || annotations.accepted?.frame !== state.frame || state.practiceLoading) {
     message("Finish editing and return to the measured frame before exporting.", true);
     return;
   }
-  const report = researchReport();
+  const report = researchReport(compare);
   if (printable) downloadReport(new Blob([printView(report)], { type: "text/html;charset=utf-8" }), "cathlab-report.html");
   else downloadReport(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }), "practice-widths.json");
 }
 
 $("print-research").addEventListener("click", () => exportGeometry(true));
-$("comparison-report").addEventListener("click", () => exportGeometry(true));
+$("comparison-report").addEventListener("click", () => exportGeometry(true, true));
 $("report").addEventListener("click", () => act(async () => {
   if (practice()) return exportGeometry(false);
   if (!auditAvailable()) return;
@@ -4628,6 +4684,7 @@ async function initialize() {
     if (disposed || !authentication.ready) return;
     if (authentication.enabled) {
       document.body.dataset.authenticated = "true";
+      $("view-options").open = false;
       if (state.config.practice_archive) {
         const { createPracticeWorkspaceArchive } = await import("./practice-workspace.mjs");
         if (disposed) return;
@@ -4639,8 +4696,9 @@ async function initialize() {
       document.body.toggleAttribute("data-practice-enabled", Boolean(state.config.practice_enabled));
       if (state.config.practice_enabled) $("practice-inline-comparison").append($("comparison-content"));
       $("cases-practice-card").hidden = !state.config.practice_enabled;
+      patients.start(Boolean(state.config.practice_archive));
       $("case-management-actions").hidden = $("case-archive-filter").hidden = !state.config.practice_archive;
-      $("case-menu-label").textContent = "Case options";
+      $("case-menu-label").textContent = "Study options";
       if (state.config.read_only) {
         document.body.dataset.compactReview = "true";
         $("review-details-acquisition").append($("acquisition-panel"), $("case-menu"), $("open-studies"));

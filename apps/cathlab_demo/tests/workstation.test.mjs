@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { displayMeasurement, workflowStages } from '../web/workstation.mjs';
+import { acquisitionPassed, displayMeasurement, workflowStages } from '../web/workstation.mjs';
+
+test('only an explicit acquisition pass enables analysis; pending, warnings and missing results do not', () => {
+  for (const status of [undefined, null, '', 'not_run', 'queued', 'running', 'failed', 'passed_with_warnings', 'Passed', true])
+    assert.equal(acquisitionPassed({ precheck_status: status }), false);
+  assert.equal(acquisitionPassed(null), false);
+  assert.equal(acquisitionPassed({ precheck_status: 'passed' }), true);
+});
 
 test('approved presentation precision preserves full stored numbers and distinguishes missing from zero', () => {
   const value = 26.343826123456;

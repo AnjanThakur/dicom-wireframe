@@ -15,7 +15,7 @@ def test_empty_shell_and_configuration(h):
     assert h.client.get('/api/v1/cases').status_code == 401
 
 
-@pytest.mark.parametrize('name', ['cine.js', 'cine.css', 'session.mjs', 'plotly.js'])
+@pytest.mark.parametrize('name', ['cine.js', 'cine.css', 'session.mjs', 'patient-workspace.mjs', 'plotly.js'])
 def test_workstation_assets(h, name):
     r = h.client.get('/assets/' + name)
     assert r.status_code == 200 and len(r.content) > 100
