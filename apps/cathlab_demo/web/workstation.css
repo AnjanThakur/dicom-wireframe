@@ -1195,22 +1195,16 @@ html:has(.study-screen[open]) { overflow: hidden; }
 .cine #practice-wall-help { margin: 0; font-size: 12px; }
 .cine #practice-wall-help:not([hidden]) + #practice-inline-help { display: none; }
 .cine #practice-wall-actions button { white-space: nowrap; }
-.cine #practice-width-dips { min-width: 0; }
-.cine #practice-dip-choice { width: 100%; }
 @media (min-width: 1000px) and (min-height: 650px) {
   .cine[data-practice-fixed] #viewer-toolbar #practice-wall-navigation { grid-area: 2 / 1; }
   .cine[data-practice-fixed] #practice-wall-help { grid-area: 4 / 1 / auto / span 2; }
 }
 @media (min-width: 1000px) {
-  .cine[data-practice-fixed] #practice-width-dips { grid-area: 3 / 1; }
-  .cine[data-practice-fixed] #analysis-column:has(#practice-path-pickers:not([hidden]), #practice-width-dips:not([hidden])) {
+  .cine[data-practice-fixed] #analysis-column:has(#practice-path-pickers:not([hidden])) {
     --practice-plan-height: 188px;
   }
-  .cine[data-practice-fixed] #analysis-column:has(#practice-path-pickers:not([hidden]), #practice-width-dips:not([hidden])) #stent-panel {
+  .cine[data-practice-fixed] #analysis-column:has(#practice-path-pickers:not([hidden])) #stent-panel {
     grid-template-rows: 54px 47px 30px;
-  }
-  .cine[data-practice-fixed] #stent-panel:has(#practice-width-dips:not([hidden])) :is(#landing-notices, #simulation-notices) {
-    grid-column: 2 / -1;
   }
 }
 
@@ -1453,7 +1447,6 @@ html:has(.study-screen[open]) { overflow: hidden; }
 #entry-analysis-gate { margin: 0; font-size: 13px; }
 #entry-analysis-gate[data-passed=true] { color: #8ce1c2; }
 .entry-preview-actions { display: grid; gap: 6px; }
-.boundary-readouts label { display: flex; justify-content: space-between; gap: 8px; }
 .comparison-plan-pickers { display: flex; gap: 10px; min-width: 0; }
 .comparison-plan-pickers label { display: grid; gap: 2px; min-width: 0; font-size: 12px; }
 .comparison-plan-pickers select { max-width: 170px; }
@@ -1487,8 +1480,6 @@ html:has(.study-screen[open]) { overflow: hidden; }
 .cine[data-authenticated] #stent-panel .virtual-actions > label { flex: 1; }
 .cine[data-authenticated] #stent-panel :is(#landing-notices, #simulation-notices) { flex-basis: 100%; }
 .cine[data-authenticated] #stent-panel :is(#simulation-field, #practice-width-reference) { flex: 1 1 180px; }
-.cine[data-authenticated] #stent-panel #boundary-details { flex: 1 1 100%; }
-.cine[data-authenticated] #stent-panel #boundary-details:not([open]) { border: 0; padding: 0; flex: 0 1 auto; }
 .cine[data-authenticated] #stent-panel :is(#stent-interval-actions, #practice-width-reference) { font-size: 12px; }
 .cine[data-authenticated] #analysis-panel > .card-content { overflow: auto; }
 .cine[data-authenticated] #display-options { order: 20; }

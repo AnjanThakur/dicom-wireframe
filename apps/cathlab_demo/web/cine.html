@@ -493,23 +493,18 @@
                   <button id="practice-add-stent" type="button" class="secondary small" aria-label="Add stent">Add</button>
                   <button id="practice-remove-stent" type="button" class="secondary small" aria-label="Remove selected stent">Remove</button>
                 </div>
-                <details id="boundary-details" class="workstation-disclosure">
-                  <summary>Boundary details</summary>
-                <div class="landing boundary-readouts">
+                <div id="interval-state" hidden>
+                <div class="landing">
                   <label for="proximal">Proximal (P) <output id="proximal-value" for="proximal"></output></label>
                   <input type="number" id="proximal" step="any" hidden>
                   <label for="distal">Distal (D) <output id="distal-value" for="distal"></output></label>
                   <input type="number" id="distal" step="any" hidden>
                 </div>
-                <p class="hint">Move the P/D handles on the image or graph. Focus a handle and use the arrow keys for precise adjustments.</p>
-                </details>
+                </div>
                 <p id="landing-clearance" class="hint" hidden></p>
                 <div class="actions" id="stent-interval-actions"><span id="evaluation-status" role="status"></span><button id="reset-interval" type="button" class="secondary small" aria-label="Reset initial interval">Reset bounds</button></div>
                 <p id="simulation-interval" class="hint" hidden></p>
                 <div id="landing-notices" class="notices" role="status"></div>
-                <label id="practice-width-dips" hidden>
-                  <select id="practice-dip-choice" aria-label="Detected narrowings"></select>
-                </label>
                 <div class="actions virtual-actions">
                   <label for="stent-diameter" id="clinical-stent-size">Stent diameter (mm)<input id="stent-diameter" type="number" value="3" min="0.5" max="6" step="any"></label>
                   <label for="practice-target-width" id="practice-stent-size" hidden>

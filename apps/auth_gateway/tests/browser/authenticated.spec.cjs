@@ -1057,6 +1057,12 @@ test('research workstation keeps navigation and analysis accessible across displ
   await expect(page.locator('#proximal')).toBeHidden();
   await expect(page.locator('#distal')).toBeHidden();
   const boundaryBefore = await page.locator('#proximal').inputValue();
+  await expect(page.locator('#boundary-details')).toHaveCount(0);
+  await expect(page.locator('#practice-dip-choice')).toHaveCount(0);
+  await page.locator('#practice-target-width').fill('');
+  await page.locator('#practice-target-width').press('Tab');
+  await expect(page.locator('#simulate')).toBeDisabled();
+  await expect(page.locator('#landing-notices')).not.toContainText('Use the suggested width or enter your own target width.');
   await page.locator('[data-image-handle="start"]').press('ArrowRight');
   await expect(page.locator('#proximal')).not.toHaveValue(boundaryBefore);
   await page.locator('#practice-target-width').fill('18');

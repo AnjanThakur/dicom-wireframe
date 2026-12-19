@@ -303,7 +303,7 @@ const patients = createPatientWorkspace({ request, authentication, studies: () =
 $("display-options-body").append($("practice-overlay-key"));
 $("analysis-info-body").append($("research-metrics"), $("practice-physiology"), document.querySelector(".scenario-note"));
 $("display-options-body").append($("simulation-field"));
-$("boundary-details").append($("stent-interval-actions"), $("practice-width-reference"));
+$("interval-state").append($("stent-interval-actions"), $("practice-width-reference"));
 authentication.setRequest(request);
 $('sign-in').addEventListener('click', () => authentication.signIn());
 $('auth-reload').addEventListener('click', () => location.reload());
@@ -3002,7 +3002,6 @@ function renderPracticeLanding() {
   const fixed = fixedPractice();
   const selected = plan?.selected;
   $("simulations").disabled = Boolean(editingWalls);
-  renderPracticeDips();
   $("open-image-comparison").hidden = !practiceMeasured() || !selected;
   $("open-image-comparison").disabled = Boolean(editingWalls);
   $("stent-card").hidden = !open;
@@ -3086,7 +3085,8 @@ function renderPracticeLanding() {
   }));
   simulations.title = fixed && selected ? describe(selected) : "";
   simulations.value = selected?.id ?? "";
-  notices($("landing-notices"), issue ? [{ severity: "info", user_message: issue }] : []);
+  const visibleIssue = issue === "Use the suggested width or enter your own target width." ? "" : issue;
+  notices($("landing-notices"), visibleIssue ? [{ severity: "info", user_message: visibleIssue }] : []);
 }
 
 function renderLanding() {
@@ -3748,30 +3748,6 @@ $("practice-apply-walls").addEventListener("click", () => {
 imageHandles = attachImageHandles({
   surface: $("viewer-surface"), viewport, signal: viewerEvents.signal,
   configuration: practiceImageHandle, preview: previewImageHandle, finish: finishImageHandle,
-});
-
-function renderPracticeDips() {
-  const picker = $("practice-dip-choice");
-  const dips = state.practiceDips;
-  $("practice-width-dips").hidden = !practicePlanning() || !dips.length;
-  const labels = dips.map((dip, i) => "Narrowing " + (i + 1) + " · " + dip.width.toFixed(1)
-    + " px minimum · " + (dip.end - dip.start).toFixed(1) + " px span");
-  const key = labels.join("|");
-  if (picker.dataset.options !== key) {
-    picker.replaceChildren(new Option("Detected narrowings", ""), ...labels.map((label, i) => new Option(label, String(i))));
-    picker.dataset.options = key;
-  }
-  picker.disabled = !writable() || Boolean(editingWalls);
-  const match = dips.findIndex(dip => dip.start === state.practicePlan?.interval.start && dip.end === state.practicePlan?.interval.end);
-  picker.value = match < 0 ? "" : String(match);
-}
-
-$("practice-dip-choice").addEventListener("change", event => {
-  if (!practicePlanning() || !writable() || editingWalls || event.target.value === "") return;
-  const dip = state.practiceDips[Number(event.target.value)];
-  if (!dip) return;
-  changePracticeStent(plan => plan.setInterval({ start: dip.start, end: dip.end }));
-  updateLinked();
 });
 
 function updatePracticeInterval(interval) {

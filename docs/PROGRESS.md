@@ -711,3 +711,23 @@ the selected plan's widening and is cleared when that plan is edited. The active
 trace determines the chart position and its linked marker on the reference frame.
 The chart is a research visualization with a qualitative vertical axis.
 [Model background](https://openstax.org/books/college-physics-2e/pages/12-4-viscosity-and-laminar-flow-poiseuilles-law)
+
+Follow-up: removed the entire visible Boundary details disclosure, including its
+readouts/reset/suggestion controls. Internal backing fields remain hidden for the
+existing interval logic; image/graph handles remain available. The responsive
+browser workflow passed, explicitly asserting disclosure removal and keyboard
+boundary editing before placement, comparison and export. Syntax/diff checks
+passed; the updated gateway is healthy. No push was performed for this follow-up.
+
+Follow-up: removed the Detected narrowings selector, its presentation renderer,
+selection listener and obsolete layout rules. Manual image/graph handles and
+placement remain. The focused responsive browser workflow passed with an explicit
+absence check; syntax/diff checks passed and the rebuilt gateway is healthy.
+
+Follow-up: suppressed only the local "Use the suggested width or enter your own
+target width" instruction box. Empty-target validation still disables placement;
+other issues remain visible. The focused browser workflow verified both conditions
+and subsequent placement/comparison/export. Syntax/diff checks passed; running
+gateway updated and healthy.
+
+Main branch transition: owner requested moving development to main. Pulled origin/main at 7917bb7 and carried over local UI removals from checkpoint 411d1a9. Application files merged automatically; the sole PROGRESS.md append conflict was resolved by preserving both sections. Syntax/diff checks, 68 Node tests and 13 core Python regressions passed. Docker images were not rebuilt for this Git-only transition. No remote push.
