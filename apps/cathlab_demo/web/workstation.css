@@ -926,6 +926,11 @@ html:has(.study-screen[open]) { overflow: hidden; }
   }
   #practice-resistance-chart { height: 100%; }
 }
+@media (min-width: 1151px) and (min-height: 650px) and (max-height: 760px) {
+  .cine #analysis-panel .profile-workspace:has(#practice-resistance-panel:not([hidden])) {
+    grid-template-rows: minmax(0, 1.65fr) minmax(0, 1fr);
+  }
+}
 @media (min-width: 1000px) and (max-width: 1150px) and (min-height: 650px) and (max-height: 760px) {
   .cine[data-authenticated] #analysis-column:has(#practice-resistance-panel:not([hidden])) #stent-panel {
     column-gap: 5px;
