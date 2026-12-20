@@ -731,3 +731,29 @@ and subsequent placement/comparison/export. Syntax/diff checks passed; running
 gateway updated and healthy.
 
 Main branch transition: owner requested moving development to main. Pulled origin/main at 7917bb7 and carried over local UI removals from checkpoint 411d1a9. Application files merged automatically; the sole PROGRESS.md append conflict was resolved by preserving both sections. Syntax/diff checks, 68 Node tests and 13 core Python regressions passed. Docker images were not rebuilt for this Git-only transition. No remote push.
+
+Graph-space follow-up: removed Display options and Analysis details disclosures
+and their layout rows. Measured edges and boundaries now render unconditionally;
+their toggles/listeners are removed. Remaining image display controls and the
+simulation selector use View options under the viewer; secondary research
+information uses the existing top-level Details dialog. Clinical notices remain
+in place. Short desktop windows use reduced heading/panel spacing without smaller
+text or control targets. No calculation, physiology model or API change.
+
+Syntax/diff checks and the focused authenticated responsive workflow passed.
+That scenario asserts disclosure/toggle removal, keyboard boundary adjustment,
+minimum chart height and full chart fit, placement, Plan A/B comparison and
+export, across desktop and mobile sizes. A live synthetic workflow captured and
+visually reviewed the two-graph screen with both overlays present and no JS
+exceptions. The first short-window run found an undersized width plot at 650 px
+height; the spacing correction passed the original minimum-height assertion.
+Additional graph-focus mode or moving export actions out of the chart remain
+suggestions, not implemented changes. No push.
+
+Viewer follow-up: removed the Pan toolbar button. View options now opens its
+controls as a bounded overlay above the disclosure bar, preserving image space
+instead of reducing it. Native disclosure/keyboard behavior remains. Focused
+browser acceptance verified unchanged viewer width/height on open and close at
+1280×720 and 1440×900, zoom/reset, tracing, boundaries, both plots and comparison.
+Syntax/diff checks passed; rebuilt gateway healthy. No API/calculation/data change
+or push.

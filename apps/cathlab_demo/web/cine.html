@@ -232,6 +232,7 @@
                 <div id="viewer-pane" class="viewer-pane">
                 <details id="view-options" class="workstation-disclosure" open>
                   <summary>View options</summary>
+                <div id="view-options-content">
                 <div id="viewer-toolbar" class="viewer-toolbar" aria-label="Study tools" hidden>
                   <h2 id="cine-title">Study</h2>
                   <div id="practice-save-controls" hidden>
@@ -241,7 +242,6 @@
                   <div id="viewer-interaction-tools" class="viewer-tool-group" role="group" aria-label="Viewer interaction">
                     <button type="button" data-viewer-tool="select" class="secondary small" aria-pressed="true">Select</button>
                     <button type="button" data-viewer-tool="inspect" class="secondary small" aria-pressed="false">Inspect</button>
-                    <button type="button" data-viewer-tool="pan" class="secondary small" aria-pressed="false">Pan</button>
                     <button type="button" data-viewer-tool="zoom" class="secondary small" aria-pressed="false" title="Use the mouse wheel to zoom over the study">Zoom</button>
                   </div>
                   <div id="practice-wall-navigation" class="viewer-tool-group" role="group" aria-label="Wall sample" hidden>
@@ -270,6 +270,7 @@
                   <p id="practice-wall-help" class="hint" hidden>Drag a numbered handle to the vessel edge.</p>
                   <p id="practice-inline-help" class="hint" hidden>Select at least six points, then choose Analyze.</p>
                 </div>
+                </div>
                 </details>
                 <p id="image-empty" class="hint" hidden>Upload a study to begin.</p>
                 <div class="image-stage cine-image" id="image-stage">
@@ -283,8 +284,6 @@
                   <p id="frame-message" role="status" hidden></p>
                 </div>
                 <div class="practice-overlay-key" id="practice-overlay-key" role="group" aria-label="Study comparison" hidden>
-                  <label><input type="checkbox" id="practice-contours" checked>Measured edges</label>
-                  <label><input type="checkbox" id="practice-markers" checked>Boundaries</label>
                   <label class="simulated-edge-key">
                     <input type="checkbox" id="practice-show-widening" aria-controls="viewer" checked>
                     Show simulated widening
@@ -455,10 +454,6 @@
                 <div class="chart-feedback">
                   <p class="hint" id="plot-note" hidden></p>
                   <p class="hint" id="plot-position" hidden></p>
-                </div>
-                <div class="analysis-disclosures">
-                  <details id="display-options" class="workstation-disclosure"><summary>Display options</summary><div id="display-options-body"></div></details>
-                  <details id="analysis-info" class="workstation-disclosure"><summary>Analysis details</summary><div id="analysis-info-body"></div></details>
                 </div>
                 <p class="hint" id="no-call" hidden>No confident classification</p>
                   <div class="result-meta" id="result-meta" hidden>

@@ -909,7 +909,6 @@ html:has(.study-screen[open]) { overflow: hidden; }
 .practice-resistance-key > span { display: inline-flex; align-items: center; gap: 4px; color: var(--entry-muted, #365460); }
 .practice-resistance-key > span::before { content: ""; width: 14px; border-top: 2px solid #76b5f8; }
 .practice-resistance-key > .simulated::before { border-top: 2px dashed #c1a3f6; }
-.analysis-disclosures { display: contents; }
 #practice-resistance-panel > header {
   display: flex;
   flex-wrap: wrap;
@@ -926,20 +925,6 @@ html:has(.study-screen[open]) { overflow: hidden; }
     grid-template-rows: minmax(0, 1.4fr) minmax(0, 1fr);
   }
   #practice-resistance-chart { height: 100%; }
-}
-@media (min-width: 1000px) and (min-height: 650px) and (max-height: 760px) {
-  .cine #analysis-panel:has(#practice-resistance-panel:not([hidden])) .analysis-disclosures:not(:has(details[open])) {
-    display: flex;
-    order: 20;
-    gap: 10px;
-  }
-  .cine #analysis-panel:has(#practice-resistance-panel:not([hidden])) .workstation-disclosure:not([open]) {
-    flex: 1;
-    padding-block: 2px;
-  }
-  .cine #analysis-panel:has(#practice-resistance-panel:not([hidden])) .workstation-disclosure:not([open]) > summary {
-    min-height: 21px;
-  }
 }
 @media (min-width: 1000px) and (max-width: 1150px) and (min-height: 650px) and (max-height: 760px) {
   .cine[data-authenticated] #analysis-column:has(#practice-resistance-panel:not([hidden])) #stent-panel {
@@ -1450,8 +1435,6 @@ html:has(.study-screen[open]) { overflow: hidden; }
 .comparison-plan-pickers { display: flex; gap: 10px; min-width: 0; }
 .comparison-plan-pickers label { display: grid; gap: 2px; min-width: 0; font-size: 12px; }
 .comparison-plan-pickers select { max-width: 170px; }
-.cine[data-authenticated] #analysis-info #research-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.cine[data-authenticated] #display-options #practice-overlay-key { justify-content: flex-start; flex-wrap: wrap; height: auto; padding: 5px 0; }
 .cine[data-authenticated] .entry-case-filters { grid-template-columns: minmax(0, 1fr); }
 .cine[data-authenticated] .entry-case-panel { align-content: start; gap: 10px; }
 .cine[data-authenticated] #case-directory { flex: 1 1 auto; min-height: 90px; overflow: auto; }
@@ -1466,7 +1449,14 @@ html:has(.study-screen[open]) { overflow: hidden; }
 .cine[data-authenticated] #image-stage { order: 0; flex: 1 1 0; min-height: 160px; width: 100%; }
 .cine[data-authenticated] #frame-controls { order: 1; flex: none; }
 .cine[data-authenticated] #viewer-frame-meta { order: 2; flex: none; }
-.cine[data-authenticated] #view-options { order: 3; flex: none; max-height: 230px; overflow: auto; }
+.cine[data-authenticated] #view-options { order: 3; flex: none; position: relative; overflow: visible; z-index: 5; }
+.cine[data-authenticated] #view-options[open] > summary { margin-bottom: 0; }
+.cine[data-authenticated] #view-options-content {
+  position: absolute; bottom: 100%; left: 0; right: 0;
+  max-height: min(260px, 50dvh); overflow: auto;
+  padding: 8px; border: 1px solid var(--entry-line);
+  border-radius: 6px; background: var(--entry-panel, #131c29);
+}
 .cine[data-authenticated] #view-options #viewer-toolbar { display: flex; flex-wrap: wrap; flex-direction: row; align-items: center; gap: 8px; padding: 6px; width: auto; height: auto; border: 0; }
 .cine[data-authenticated] #view-options #viewer-toolbar :is(.viewer-tool-group, .viewer-adjustments) { display: flex; flex-wrap: wrap; gap: 6px; }
 .cine[data-authenticated] #view-options #viewer-toolbar .viewer-adjustments label { display: flex; align-items: center; gap: 5px; }
@@ -1482,8 +1472,6 @@ html:has(.study-screen[open]) { overflow: hidden; }
 .cine[data-authenticated] #stent-panel :is(#simulation-field, #practice-width-reference) { flex: 1 1 180px; }
 .cine[data-authenticated] #stent-panel :is(#stent-interval-actions, #practice-width-reference) { font-size: 12px; }
 .cine[data-authenticated] #analysis-panel > .card-content { overflow: auto; }
-.cine[data-authenticated] #display-options { order: 20; }
-.cine[data-authenticated] #analysis-info { order: 21; }
 
 @media (min-width: 1000px) and (min-height: 650px) {
   .cine[data-authenticated] main { padding: 12px 16px; }
@@ -1518,6 +1506,13 @@ html:has(.study-screen[open]) { overflow: hidden; }
 .cine[data-authenticated][data-comparing] #viewer-pane > .comparison-images { flex: 1 1 0; align-self: stretch; width: 100%; display: grid; grid-template-columns: 1fr; grid-template-rows: repeat(2,minmax(0,1fr)); gap: 8px; min-height: 0; }
 .cine[data-authenticated][data-comparing] .comparison-images .comparison-card { display: flex; flex-direction: column; padding: 4px; gap: 4px; min-height: 0; }
 .cine[data-authenticated][data-comparing] .comparison-images .study-image { flex: 1 1 0; min-height: 0; }
+@media (min-width: 1000px) and (min-height: 650px) and (max-height: 760px) {
+  .cine[data-authenticated][data-practice-fixed] #analysis-column { gap: 6px; }
+  .cine[data-authenticated][data-practice-fixed] #analysis-panel > .card-heading { padding: 4px 10px; }
+  .cine[data-authenticated][data-practice-fixed] #analysis-panel > .card-content { padding: 4px 8px; gap: 3px; }
+  .cine[data-authenticated][data-practice-fixed] #stent-card > .card-heading { padding: 2px 9px; }
+  .cine[data-authenticated][data-practice-fixed] #stent-panel { padding: 3px 9px; gap: 4px 8px; }
+}
 @media (max-width: 999px), (max-height: 649px) {
   .cine[data-authenticated] .entry-case-layout,
   .cine[data-authenticated] .cine-grid { grid-template-columns: minmax(0,1fr); }

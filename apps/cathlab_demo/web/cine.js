@@ -300,9 +300,8 @@ const patients = createPatientWorkspace({ request, authentication, studies: () =
     }
   },
 });
-$("display-options-body").append($("practice-overlay-key"));
-$("analysis-info-body").append($("research-metrics"), $("practice-physiology"), document.querySelector(".scenario-note"));
-$("display-options-body").append($("simulation-field"));
+$("view-options-content").append($("practice-overlay-key"), $("simulation-field"));
+$("review-details-notes").append($("research-metrics"), $("practice-physiology"), document.querySelector(".scenario-note"));
 $("interval-state").append($("stent-interval-actions"), $("practice-width-reference"));
 authentication.setRequest(request);
 $('sign-in').addEventListener('click', () => authentication.signIn());
@@ -1730,7 +1729,6 @@ function resetSeries(series) {
   $("practice-save-controls").hidden = true;
   $("practice-inline-help").hidden = true;
   $("practice-physiology-demo").value = "";
-  $("practice-contours").checked = $("practice-markers").checked = true;
   state.series = series || null;
   Object.assign(state, { frame: 0, shownFrame: null });
   annotations.reset();
@@ -2309,13 +2307,11 @@ function drawFrame(image) {
     const profile = editingWalls?.profile ?? state.practiceProfile;
     const plan = state.practicePlan;
     if (showWidening && !editingWalls) paintPracticeWidening(ink, profile, practiceSimulation);
-    if ($("practice-contours").checked || editingWalls) {
-      paintPracticeTrace(ink, profile);
-      for (const [index, point] of profile.positions.entries()) {
-        if (profile.widths[index] !== null && !profile.tracked[index]) continue;
-        ink.fillStyle = "#bd4408";
-        ink.fillRect(point[0] - 2, point[1] - 2, 4, 4);
-      }
+    paintPracticeTrace(ink, profile);
+    for (const [index, point] of profile.positions.entries()) {
+      if (profile.widths[index] !== null && !profile.tracked[index]) continue;
+      ink.fillStyle = "#bd4408";
+      ink.fillRect(point[0] - 2, point[1] - 2, 4, 4);
     }
     if (editingWalls) {
       const pair = profile.boundaries[linked.persistent?.index];
@@ -2331,12 +2327,12 @@ function drawFrame(image) {
         ink.restore();
       }
     }
-    if (practicePlanning() && !editingWalls && $("practice-markers").checked) {
+    if (practicePlanning() && !editingWalls) {
       for (const { interval } of plan.stents) paintPracticeInterval(ink, profile, interval, Boolean(practiceSimulation));
     }
     if (!editingWalls) {
       for (const path of measuredPracticePaths.values()) {
-        if (path.id === practiceActiveId || !$("practice-contours").checked) continue;
+        if (path.id === practiceActiveId) continue;
         if (path.id === practiceCompareId) paintPracticeTrace(ink, path.profile, "#d36a28", "#a34210");
         else paintPracticeTrace(ink, path.profile, "#687f8b", "#3e5965");
       }
@@ -3017,8 +3013,6 @@ function renderPracticeLanding() {
   ].filter(Boolean).join(" / ");
   $("practice-overlay-key").hidden = !practiceMeasured() || (!fixed && !selected);
   $("practice-show-widening").parentElement.hidden = !selected;
-  $("practice-contours").parentElement.hidden = !fixed;
-  $("practice-markers").parentElement.hidden = !fixed;
   $("simulation-lineage").hidden = true;
   $("landing-clearance").hidden = true;
   if (!open) return;
@@ -3595,7 +3589,7 @@ function practiceImageHandle(key) {
     return { owner: editingWalls, sample, side, previous: editingWalls.edits, offset,
       label: "Vessel wall " + (side + 1), point: { x_px: point[0], y_px: point[1] } };
   }
-  if (!practicePlanning() || !$("practice-markers").checked || !["start", "end"].includes(key)) return null;
+  if (!practicePlanning() || !["start", "end"].includes(key)) return null;
   const plan = state.practicePlan;
   const arc = plan.interval[key];
   const profile = state.practiceProfile;
@@ -4267,9 +4261,6 @@ $("practice-use-width").addEventListener("click", () => {
   schedulePlot();
   savePracticeWorkspace();
 });
-for (const id of ["practice-contours", "practice-markers"]) {
-  $(id).addEventListener("change", () => drawFrame(shownImage));
-}
 $("practice-show-widening").addEventListener("change", () => {
   drawFrame(shownImage);
   savePracticeWorkspace();

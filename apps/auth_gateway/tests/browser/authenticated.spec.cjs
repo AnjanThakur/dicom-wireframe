@@ -1044,6 +1044,26 @@ test('research workstation keeps navigation and analysis accessible across displ
   await expect(page.locator('#header-identity')).toHaveText('Synthetic training study · Frame 29', {timeout:15000});
   await expect(page.locator('#viewer')).toBeVisible();
   await expect.poll(() => page.locator('#viewer').evaluate(c => c.getContext('2d').getImageData(348,131,1,1).data[3])).toBe(255);
+  await expect(page.locator('[data-viewer-tool="pan"]')).toHaveCount(0);
+  for (const [width,height] of [[1280,720],[1440,900]]) {
+    await page.setViewportSize({width,height});
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const before = await page.locator('#viewer-surface').boundingBox();
+    await page.locator('#view-options > summary').click();
+    await expect(page.locator('#viewer-brightness')).toBeVisible();
+    const opened = await page.locator('#viewer-surface').boundingBox();
+    expect(opened.width).toBeCloseTo(before.width, 0);
+    expect(opened.height).toBeCloseTo(before.height, 0);
+    await page.locator('#viewer-zoom-in').click();
+    await expect(page.locator('#viewer-zoom-value')).not.toHaveText('100%');
+    await page.locator('#viewer-reset').click();
+    await expect(page.locator('#viewer-zoom-value')).toHaveText('100%');
+    await page.locator('#view-options > summary').click();
+    await expect(page.locator('#viewer-brightness')).toBeHidden();
+    const closed = await page.locator('#viewer-surface').boundingBox();
+    expect(closed.width).toBeCloseTo(before.width, 0);
+    expect(closed.height).toBeCloseTo(before.height, 0);
+  }
   const surface = await page.locator('#viewer-surface').boundingBox();
   const side = Math.min(surface.width,surface.height);
   for (const [x,y] of [[345,124],[341,144],[335,164],[328,184],[319,202],[309,220],[287,243],[250,284],[210,326],[169,373],[129,425],[111,465]]) {
@@ -1059,6 +1079,8 @@ test('research workstation keeps navigation and analysis accessible across displ
   const boundaryBefore = await page.locator('#proximal').inputValue();
   await expect(page.locator('#boundary-details')).toHaveCount(0);
   await expect(page.locator('#practice-dip-choice')).toHaveCount(0);
+  await expect(page.locator('#display-options, #analysis-info')).toHaveCount(0);
+  await expect(page.locator('#practice-contours, #practice-markers')).toHaveCount(0);
   await page.locator('#practice-target-width').fill('');
   await page.locator('#practice-target-width').press('Tab');
   await expect(page.locator('#simulate')).toBeDisabled();
